@@ -1,10 +1,10 @@
 {
-  "name": "Gymie",
-  "short_name": "Gymie",
-  "description": "Personal iPhone fitness, boxing, running, and South African nutrition app.",
-  "start_url": "./index.html",
-  "display": "standalone",
-  "background_color": "#070b14",
-  "theme_color": "#070b14",
-  "orientation": "portrait"
+  "name":"Gymie", "short_name":"Gymie", "lang":"en-ZA",
+  "description":"Personal training, nutrition and outdoor sessions in South Africa.",
+  "id":"./", "start_url":"./", "scope":"./", "display":"standalone",
+  "background_color":"#ffffff", "theme_color":"#ffffff",
+  "icons":[
+    {"src":"./assets/icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"./assets/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
 }

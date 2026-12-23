@@ -1,0 +1,52 @@
+name: Weekly Gymie Journal
+on:
+  schedule:
+    - cron: '17 19 * * 0' # Sunday 21:17 in Johannesburg
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: weekly-gymie-journal
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'RabathoLaka/gymie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check publisher offline
+        run: node --test scripts/journal.test.mjs
+      - name: Prepare issue if configured
+        id: issue
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          if [[ -z "$GEMINI_API_KEY" ]]; then
+            echo "::notice::Weekly publishing is inactive. Set the GEMINI_API_KEY Actions secret."
+            exit 0
+          fi
+          node scripts/publish-journal.mjs
+          echo "configured=yes" >> "$GITHUB_OUTPUT"
+      - name: Commit just the validated issue and request a branch Pages build
+        if: steps.issue.outputs.configured == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if ! git diff --quiet -- journal.json; then
+            gh api --method PUT "$repo/contents/journal.json" \
+              -f message="Publish Gymie Journal for $(jq -r .date journal.json)" \
+              -f branch=main -f sha="$(git rev-parse HEAD:journal.json)" \
+              -f content="$(base64 -w0 journal.json)" --jq .commit.html_url
+          fi
+          # GITHUB_TOKEN pushes do not trigger branch-based Pages builds.
+          gh api --method POST "$repo/pages/builds" --jq .status

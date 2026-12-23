@@ -1,18 +1,17 @@
-# SPEC.md — Gymie Product Specification
+# Gymie v13 product specification
 
-## Benchmarks (from 15 Nov to 21 Dec 2026 Archive)
-- **GymCosmos**: Today card Start/Resume flow, active workout focus, rest countdown, coaching review, yearly recap card.
-- **JEFIT & Hevy**: Fast set logging, previous session numbers, rest timers, approve-before-apply AI plan adjustments.
-- **Alpha Progression & RP Hypertrophy**: Progressive overload rules, structured cycles, recovery-informed swaps.
-- **Fitbod**: 1-tap exercise substitutions when machines are occupied at Virgin Active.
-- **Runna**: Hybrid running intervals paired with core and calf work.
-- **MacroFactor**: Adaptive calorie and macro targets tied to body stats and goal.
-- **MuscleWiki**: Tappable front/back anatomical body map for exercise discovery and form cues.
-- **MoveKit (`movekit-dev/exercise-database`, CC BY 4.0)**: 697-exercise open taxonomy across 16 muscle groups and 29 equipment types.
+## Daily use
 
-## Core Modules Built (v1)
-1. **Today / Home**: Male/female profile switcher, hero session card, BMI/weight/calories/protein snapshot, weekly consistency strip, quick-launch tiles.
-2. **Train**: Strength, hypertrophy, boxing fundamentals (stance, jab/cross, hook combos), and hybrid running sessions; live timer, rest countdown, 1-tap machine swaps, Focus Mode, completion summary.
-3. **Library & Map**: Interactive front/back SVG body map, equipment filter, live search, form cues, warm-up cues, common mistakes, MoveKit & MuscleWiki links.
-4. **SA Nutrition**: Traditional South African staples (pap & chicken, morogo & eggs, samp & beans, mogodu, pilchards, amasi & oats, biltong, rooibos) plus conventional gym meals with approximate macros and ZAR estimates.
-5. **Coach & Profile**: Approve-before-apply Gymie Coach, editable male/female profiles, blood type storage with evidence note, Chart.js volume & sets charts, 2026 Recap card, JSON export backup.
+Today combines the current Johannesburg date, scheduled training, logged sessions this week, a workout shortcut and check-in. Tablet layouts group the same tasks across two columns. Plans include equipment choices, training splits and exclusions. Train offers studio filters, custom exercises, intervals, mobility flows and outdoor tracking.
+
+Starting a workout opens the active movement. Log weight and reps or timed efforts. A completed set starts a rest period. Session state survives reloads. Previous values come from saved sessions. Pause, undo, substitute, add a set, review the summary or discard after confirmation. Timed efforts do not count as lifted kilograms.
+
+Progress shows history, recent muscle activity, logged measurements, local photos and the partner board. Local photos are compressed and can be captioned and removed. Sharing is explicit once connected. Fuel combines South African meals, portion changes, barcode lookup and optional meal photo estimates. The journal covers smoothies, recipes, blood types, gear and walking. Blood type is not used for prescriptions. Coaching personas are software.
+
+## Deployment contract
+
+* Keep index.html, manifest.json, sw.js and the relative asset folders together. Use standalone display, safe areas, reduced motion and native zoom. No web runtime build service is required.
+* The gymie-v13 service worker stores a same-origin shell and 36 clips. It supports video byte ranges and leaves unrelated origin caches, authenticated requests and third-party requests alone.
+* Exercise IDs map to ./media/exercises/<id>.mp4. Calf extension, ankle mobility and cycling sprint use the three corrected clips. Leg press, wall balls and SkiErg use written cues until exact footage is available. Class movements label related clips as references.
+* Preserve gymie_v7_state and migration from gymie_v2_state. Avoid publishing profiles, screenshots, workout exports, personal Drive links or secrets. The standalone AI Studio version has a separate backend and storage.
+* Optional publication runs Sundays at 21:17 Johannesburg time when configured. Weekly personalised scores and selected photos require authenticated pair membership. Reminders use opt-in subscriptions and a server scheduler.
