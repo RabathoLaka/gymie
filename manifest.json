@@ -1,0 +1,10 @@
+{
+  "name": "Gymie",
+  "short_name": "Gymie",
+  "description": "Personal iPhone fitness, boxing, running, and South African nutrition app.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "orientation": "portrait"
+}
