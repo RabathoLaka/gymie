@@ -1,7 +1,7 @@
 'use strict';
 importScripts('./push-sw.js');
 
-// Release revision: 20261223.1 — regenerate this marker for each shell or media release.
+// Release revision: 20261223.2 — regenerate this marker for each shell or media release.
 const CACHE_NAME = 'gymie-v13';
 const ROOT = self.registration.scope;
 const assetURL = path => new URL(path, ROOT).href;

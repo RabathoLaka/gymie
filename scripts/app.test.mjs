@@ -39,3 +39,43 @@ test('range playback returns valid partial responses and rejects out of range by
     assert.equal(await response.text(),body);
   }
 });
+test('warm-up and recovery previews match all timed movements without strength substitutions',()=>{
+  const section=(start,end)=>main.slice(main.indexOf(start),main.indexOf(end,main.indexOf(start)));
+  const src=[
+    section('const EXERCISES =','const GYM_PROFILES ='),
+    section('const STRETCHES =','const AI_COACH_AGENTS ='),
+    section('function findExercise(', 'function getEx('),
+    section('function getEx(', '\n'),
+    section('const clips =','const baseLibrary ='),
+    section('function workoutExercise(', 'function restoreWorkout('),
+    section('function renderHeroAnimation(', 'function openAnimModal('),
+    '({startFlow, flowCard, getEx, renderHeroAnimation})'
+  ].join('\n');
+  for(const key of ['warmup','recovery']) {
+    const state={activeProfile:'a'};
+    const noop=()=>{};
+    const app=vm.runInNewContext(src,{state,restoreWorkout:noop,updateHeader:noop,navigate:noop,escapeHTML:v=>v,matchMedia:()=>({matches:false})});
+    const card=app.flowCard(key,'','');
+    app.startFlow(key);
+    const session=state.activeSession;
+    assert.equal(session.mobility,key);
+    assert.equal(session.exercises.length,5);
+    const ids=Array.from(session.exercises,item=>item.id);
+    assert.deepEqual(ids,Array.from(card.matchAll(/openAnimModal\('([^']+)'\)/g),m=>m[1]));
+    assert.equal(session.exercises.reduce((s,x)=>s+x.sets[0].r,0)+30*(ids.length-1),300);
+    for(const item of session.exercises) {
+      assert.ok(item.timed);
+      assert.equal(item.sets.length,1);
+      assert.equal(item.sets[0].w,0);
+      const ex=app.getEx(item.id);
+      assert.equal(item.id,ex.id);
+      assert.ok(card.includes(ex.name));
+      const rendered=app.renderHeroAnimation(ex,true);
+      if(key==='recovery' && item.id!=='ankle-mobility') {
+        assert.match(rendered,/Form guide/);
+        assert.doesNotMatch(rendered,/<video/);
+      } else assert.ok(rendered.includes('./media/exercises/'+item.id+'.mp4'));
+    }
+  }
+  assert.ok(main.includes("startWorkout(getEx('${id}').name, ['${id}'])"));
+});
