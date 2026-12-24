@@ -5,3 +5,8 @@ node_modules/
 *.zip
 *.pem
 *.key
+dist/
+.aistudio/
+firebase-applet-config.json
+*service-account*.json
+*.pending

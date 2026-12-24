@@ -1,17 +1,21 @@
-# Gymie v13 product specification
+# Gymie v14 implementation
 
-## Daily use
+## Application
 
-Today combines the current Johannesburg date, scheduled training, logged sessions this week, a workout shortcut and check-in. Tablet layouts group the same tasks across two columns. Plans include equipment choices, training splits and exclusions. Train offers studio filters, custom exercises, intervals, mobility flows and outdoor tracking.
+React, TypeScript and Vite produce one static app. The default build does not require a server runtime. Home shows the selected partner, a week checklist, suggested working weights, readiness, equipment choices, exclusions, five-minute flows and an expandable journal. The published app uses the same relative project scope as v13. Four supplied Apple startup images are linked. A cold launch displays the emblem. An active draft skips that transition. Progress can replay it.
 
-Starting a workout opens the active movement. Log weight and reps or timed efforts. A completed set starts a rest period. Session state survives reloads. Previous values come from saved sessions. Pause, undo, substitute, add a set, review the summary or discard after confirmation. Timed efforts do not count as lifted kilograms.
+Train uses a single recoverable session with an explicit owner. Complete or discard it before using another profile for training. Last performance and the next target are distinct. The app records local time, paused intervals, rest deadlines and individual set data. Only completed sets count towards volume. Club planning is separate from club services.
 
-Progress shows history, recent muscle activity, logged measurements, local photos and the partner board. Local photos are compressed and can be captioned and removed. Sharing is explicit once connected. Fuel combines South African meals, portion changes, barcode lookup and optional meal photo estimates. The journal covers smoothies, recipes, blood types, gear and walking. Blood type is not used for prescriptions. Coaching personas are software.
+Fuel includes portions and barcode lookup. Trails supports GPS and manual totals. Progress includes time filters, strength trends, the local partner board, image cards, calendar export, workout CSV import and private JSON transfer. Generated story images stay on the device until shared by the user.
 
-## Deployment contract
+## Media and offline operation
 
-* Keep index.html, manifest.json, sw.js and the relative asset folders together. Use standalone display, safe areas, reduced motion and native zoom. No web runtime build service is required.
-* The gymie-v13 service worker stores a same-origin shell and 36 clips. It supports video byte ranges and leaves unrelated origin caches, authenticated requests and third-party requests alone.
-* Exercise IDs map to ./media/exercises/<id>.mp4. Calf extension, ankle mobility and cycling sprint use the three corrected clips. Leg press, wall balls and SkiErg use written cues until exact footage is available. Warm-up and recovery use five timed movements with four 30-second rests. Both previews and sessions share movement IDs. Stretches use written guides where footage is unavailable. See the [NHS cooldown guide](https://www.nhs.uk/live-well/exercise/how-to-stretch-after-exercising/) and [hip stretches](https://www.cuh.nhs.uk/patient-information/stretches-for-the-hip/).
-* Preserve gymie_v7_state and migration from gymie_v2_state. Avoid publishing profiles, screenshots, workout exports, personal Drive links or secrets. The standalone AI Studio version has a separate backend and storage.
-* Optional publication runs Sundays at 21:17 Johannesburg time when configured. Weekly personalised scores and selected photos require authenticated pair membership. Reminders use opt-in subscriptions and a server scheduler.
+The service worker installs the public shell together and caches 36 complete MP4 files, serving byte ranges from those full responses. Navigation and the journal prefer fresh network copies. The worker skips authenticated and out-of-scope requests. Exercise identifiers are reviewed in src/utils/exerciseMedia.ts. A missing match displays text cues. The optional 3D module loads after an explicit tap, uses a pinned data source and supports 34 mapped movements. It requires WebGL and network access. It cannot measure the person training or assess the load.
+
+## Optional services
+
+The default build has no cloud accounts or AI credentials in it. The Google AI Studio project and its saved secrets are a separate environment. For a private deployment, use the same source with VITE_HOUSEHOLD_SERVER=true during the build. Serve dist and the API together behind private HTTPS with npm start. Keep that build outside the public release tree. The server listens on loopback unless BIND_ADDRESS is set.
+
+The server expects Firebase Admin application default credentials, FIREBASE_PROJECT_ID, FIREBASE_AUTH_DOMAIN, FIREBASE_WEB_API_KEY, verified Google sign-in for the private origin, PostgreSQL and the schema in src/db/schema.ts. Supply SQL_HOST, SQL_DB_NAME, SQL_USER and SQL_PASSWORD via the host. Use a private database connection. Configure HOUSEHOLD_MALE_EMAIL and HOUSEHOLD_FEMALE_EMAIL for distinct accounts. HOUSEHOLD_ALLOWED_EMAILS is a comma-separated fallback. Keep the same order. Each verified account writes to its own profile. The two profiles share one household. Existing local records require a deliberate upload. Use a server-only GEMINI_API_KEY and GEMINI_MODEL for optional AI requests. A separate Supabase implementation covers selective sharing and notifications. Use one provider at a time.
+
+No build step provisions services, deploys database migrations or publishes credentials. The static page cannot run server.ts. A privately hosted origin needs its own access controls and a planned data transfer.

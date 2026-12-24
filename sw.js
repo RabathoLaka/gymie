@@ -1,20 +1,38 @@
 'use strict';
 importScripts('./push-sw.js');
 
-// Release revision: 20261223.2 — regenerate this marker for each shell or media release.
-const CACHE_NAME = 'gymie-v13';
+const CACHE_NAME = 'gymie-v14-d48ab422c9ae';
 const ROOT = self.registration.scope;
 const assetURL = path => new URL(path, ROOT).href;
 const INDEX = assetURL('index.html');
 const SHELL = new Set([
-  'index.html', 'manifest.json', 'mobile.css', 'duo.js', 'home.js',
-  'journal.js', 'journal.json', 'push-sw.js',
-  'assets/vendor.js', 'assets/styles.css', 'assets/leaflet.css',
-  'assets/images/marker-icon.png', 'assets/images/marker-icon-2x.png',
-  'assets/images/marker-shadow.png', 'assets/icon-180.png',
-  'assets/icon-192.png', 'assets/icon-512.png'
+  "index.html",
+  "manifest.json",
+  "journal.json",
+  "push-sw.js",
+  "assets/icon-180.png",
+  "assets/icon-192.png",
+  "assets/icon-512.png",
+  "assets/studio.webp",
+  "assets/logo.webp",
+  "assets/trail.webp",
+  "assets/food.webp",
+  "assets/community.jpg",
+  "assets/apple-splash-iphone-portrait.png",
+  "assets/apple-splash-iphone-landscape.png",
+  "assets/apple-splash-ipad-portrait.png",
+  "assets/apple-splash-ipad-landscape.png",
+  "assets/FuelView-Cuj6E3li.js",
+  "assets/ProgressView-TTmYC8io.js",
+  "assets/TrailsView-BesEvQr1.js",
+  "assets/TrainView-4UwgRLr4.js",
+  "assets/TrainView-HPSEOE00.css",
+  "assets/app-Ds8cA2G9.css",
+  "assets/dm-sans-latin-wght-normal-Xz1IZZA0.woff2",
+  "assets/gymie-Bh8bWsC8.js",
+  "assets/plus-jakarta-sans-latin-wght-normal-eXO_dkmS.woff2",
+  "assets/shuffle-DRYJ20WM.js"
 ].map(assetURL));
-
 const VIDEOS = new Set(`
   ankle-mobility arnold-press bb-bench bb-deadlift bb-squat box-jump boxing-rounds
   cable-row calf-extension calf-raise cycling-sprint db-bench db-curl db-lat-raise
@@ -55,7 +73,7 @@ async function networkFirst(url) {
 const downloads = new Map();
 async function wholeVideo(url, warmSignal) {
   const cache = await caches.open(CACHE_NAME).catch(() => null);
-  if (!warmSignal && cache) {
+  if (cache) {
     const hit = await cache.match(url).catch(() => null);
     if (hit?.status === 200 && hit.headers.get('Content-Type')?.startsWith('video/mp4')) {
       return hit.blob();
@@ -83,6 +101,19 @@ async function wholeVideo(url, warmSignal) {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     await self.clients.claim();
+    for (const name of await caches.keys()) {
+      if (name !== CACHE_NAME && /^gymie-v1(3$|4-[a-f0-9]{12}$)/.test(name)) {
+        const old = await caches.open(name);
+        if (await old.match(INDEX)) {
+          const cache = await caches.open(CACHE_NAME);
+          for (const url of VIDEOS) {
+            const clip = await old.match(url);
+            if (clip?.status === 200) await cache.put(url, clip).catch(()=>{});
+          }
+          await caches.delete(name);
+        }
+      }
+    }
     // Cache Storage is shared with other projects on this origin. Leave their
     // entries untouched. Warm the small square clips with bounded concurrency.
     const queue = Array.from(VIDEOS);
@@ -131,8 +162,14 @@ self.addEventListener('fetch', event => {
     event.respondWith(play(request));
     return;
   }
-  const url = request.url === ROOT ? INDEX : request.url;
+  const target = new URL(request.url);
+  const url = request.mode === 'navigate' && (target.origin+target.pathname===ROOT || target.origin+target.pathname===INDEX)
+    ? INDEX : request.url;
   if (request.method !== 'GET' || !SHELL.has(url)) return;
+  if (url !== INDEX && !url.endsWith('/journal.json')) {
+    event.respondWith(caches.open(CACHE_NAME).then(c => c.match(url)).then(hit => hit || fetch(request)));
+    return;
+  }
   const result = networkFirst(url);
   event.respondWith(result.then(item => item.response));
   event.waitUntil(result.then(item => item.saved));

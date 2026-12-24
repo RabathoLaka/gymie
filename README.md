@@ -1,37 +1,38 @@
-# Gymie v13
+# Gymie
 
-An installable, mobile-first training log for two people. It runs from static files, with optional services for sharing and AI. The website and repository are temporarily public. Anyone with the address can open them. The app asks search engines to skip indexing. That setting provides no access control.
+A phone-first workout diary for two people in Johannesburg. GitHub main is the source for the installed app. The site and repository are temporarily public. Anyone with the address can open them. The noindex tag is a search preference only.
 
-## First session
+## Start on iPhone
 
-1. Open the HTTPS site in Safari and choose Share → Add to Home Screen. Open the installed app and stay online until the first download completes.
-2. Select a profile and enter your own details under Settings → Profile. Defaults are examples. Set equipment, goals and exclusions in Plan.
-3. Start from Today. Enter the actual load and repetitions, complete a set, and adjust or skip rest. Use Finish to review and save. Resume after reopening the app.
-4. Review logged work in Progress. Export workouts as CSV before clearing browser data, changing devices or moving the site.
+1. In Safari open the Pages site and choose Share → Add to Home Screen. Launch the installed icon while online. Allow the first download to finish.
+2. Pick a local profile or choose Personalise. Each device keeps its own data. Both profiles can be viewed on the same device.
+3. Check in, select a routine and start. Watch the matching movement above its controls. Open Form & Mistakes for technique cues and optional 3D. Enter the load and reps, time or distance. Tick the set to start rest.
+4. Return after an interruption to resume automatically. Choose Finish, review minutes, save, then open View Analytics. Progress also offers Replay Launch Screen and Transfer or back up Gymie.
 
-## Data and boundaries
+## Privacy and data
 
-* Logs, daily meals, measurements and local photos stay in browser storage. Both local profiles are accessible on that device. Switching profiles does not authenticate a person. Browser data can be cleared or evicted.
-* GPS uses foreground location permission and retains totals. Keep Gymie visible while recording. Check trail access and conditions independently. Online map tiles come from Esri.
-* Class planning saves intentions on this phone. Use the club’s official app for access credentials, confirmed bookings and waitlists. Points are internal Gymie scores.
-* Open Food Facts searches, map tiles, music embeds and optional Gemini requests need a network connection. Nutrition numbers are estimates. For personal health concerns, consult a qualified professional.
-* Gemini access for coach and meal requests is optional and lasts only for the current session. Never commit credentials. The [weekly journal](JOURNAL.md) separately uses a repository secret. It keeps the previous edition if generation fails.
-* [Partner sharing and Web Push](supabase/DUO.md) require a dedicated Supabase project, two authorised users and server configuration. Keep these integrations disabled until configured. The local journal, logs, photos and calendar export work independently.
-* Health and Garmin imports use a workout CSV with Date (YYYY-MM-DD), Activity Type, Duration (minutes or HH:MM:SS) and optional Distance (km). Review before saving. Native HealthKit, Apple Watch and music SDK control need a separate signed iOS build.
+The static build keeps records in browser storage. A profile switch is a convenience on a trusted device. Photos, logs and drafts can disappear if that storage is cleared or evicted. Save a private JSON backup before changing site, browser or device. It can contain both profiles. Never add backups to GitHub.
 
-## Development
+Existing v13 data on the same origin is read on first launch. The original keys are preserved. A separate Studio preview uses a different origin. Its records stay there until a user transfers a compatible backup. No automatic transfer between origins occurs.
 
-Serve the directory over localhost or HTTPS. GitHub Pages serves main from the root. The checked-in browser libraries and styles run without Node. To regenerate after edits use Node 22 or later and run the following commands.
+Optional 3D downloads reference data from a pinned GitHub revision when requested. Open Food Facts receives a barcode for a network lookup. Map tiles come from OpenStreetMap or Esri. GPS is for foreground use. Club schedules are personal plans and the membership number is a reference for reception. Use the official club app for entry and bookings. Food, training and points estimates are informational.
+
+## One release
+
+Use Node 24 and run these commands from the repository root.
 
 ```sh
 npm ci
+npm run check
 npm run build
 npm test
-python3 -m http.server 8080 --bind 127.0.0.1
+npm run preview
 ```
 
-Update the release revision in sw.js with every shell or video change. Exercise media uses relative paths for deployment under a project subdirectory. See [the specification](SPEC.md) and [release notes](PROJECT_STATE.md).
+Maintain the React and TypeScript source under src, the head in app.html and the worker in scripts/service-worker.js. The build generates the root index.html, sw.js, hashed assets and an equivalent dist folder. Commit source, the lockfile and the generated root outputs together. GitHub Pages serves main from the root. Keep the repository path and manifest identity stable for existing installs.
+
+[Release notes](PROJECT_STATE.md) · [Implementation](SPEC.md) · [Sunday journal](JOURNAL.md) · [Optional Supabase pairing and Web Push](supabase/DUO.md)
 
 ## Credits
 
-The 36 supplied square H.264 exercise clips are credited to [MoveKit](https://movekit.com/). They were cropped to 480 × 480 in the supplied build. Media rights are separate from the [exercise metadata](https://github.com/movekit-dev/exercise-database) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No rights to reuse the clips are granted here. See [browser library notices](assets/vendor-licences.txt). Food lookup uses [Open Food Facts](https://world.openfoodfacts.org/terms-of-use).
+The supplied [MoveKit](https://movekit.com/) H.264 previews are cropped to 480 × 480. No reuse rights for these clips are granted here. [Exercise metadata](https://github.com/movekit-dev/exercise-database) is credited separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The optional viewer adapts [TalkToFit 3D](https://github.com/cihataykas/talktofit-3d-exercises/tree/80680b74a694138bb78b3e05ccd2ad7b6cb7c073) under the [MIT licence](src/components/three/player/LICENSE). See [library and font notices](assets/vendor-licences.txt) and [Open Food Facts terms](https://world.openfoodfacts.org/terms-of-use).

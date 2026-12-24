@@ -1,76 +1,53 @@
-/* Optional partner sync. See supabase/DUO.md before enabling. */
-window.GymieDuo = (() => {
-  'use strict';
-  const config = { url: '', publishableKey: '', vapidPublicKey: '' };
-  const enabled = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.url)
-    && /^sb_publishable_[\w-]+$/.test(config.publishableKey);
-  const bucket = 'gymie-duo';
-  const zone = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Johannesburg' });
-  const today = () => zone.format(new Date());
-  const monday = date => {
-    const d = new Date(date + 'T00:00:00Z');
-    d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
-    return d.toISOString().slice(0, 10);
+// Private Supabase pair, optional at build time. See supabase/DUO.md.
+const config = {
+  url: import.meta.env?.VITE_DUO_URL || '',
+  publishableKey: import.meta.env?.VITE_DUO_PUBLISHABLE_KEY || '',
+  vapidPublicKey: import.meta.env?.VITE_DUO_VAPID_PUBLIC_KEY || '',
+};
+export const enabled = import.meta.env?.VITE_HOUSEHOLD_SERVER !== 'true' &&
+  /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.url) &&
+  /^sb_publishable_[\w-]+$/.test(config.publishableKey);
+export const pushEnabled = enabled && /^[A-Za-z0-9_-]{87}$/.test(config.vapidPublicKey);
+
+const zone = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Johannesburg' });
+const today = () => zone.format(new Date());
+const monday = date => {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);
+};
+
+// Compatible with v13 partner records. Do not upload workout or route details.
+export function pairStats(slot, workouts, trails, date = today()) {
+  const week_start = monday(date);
+  const mine = row => row.profileKey === slot && !row.demo && row.loggedDate <= date;
+  const history = workouts.filter(mine);
+  const weekly = row => row.loggedDate >= week_start;
+  return {
+    week_start,
+    sessions: history.length,
+    volume_kg: Math.round(history.reduce((n, row) => n + Math.max(0, Number(row.totalVolumeKg) || 0), 0)),
+    points: Math.min(900, 100 * history.filter(weekly).length + 50 * trails.filter(mine).filter(weekly).length)
   };
-  function score(profile) {
-    const end = today(), start = monday(end);
-    const count = list => (list || []).filter(log => !log.demo && log.date >= start && log.date <= end).length;
-    return Math.min(900, 100 * count(profile.history) + 50 * count(profile.recoveryLogs));
-  }
-
-  let link, loading;
-  const escape = value => String(value).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[c]);
-  const visible = () => !document.hidden && state.nav === 'progress' && state.progressTab === 'community';
-  function repaint() {
-    if (!visible()) return;
-    const scroller = document.getElementById('main-scroll');
-    const offset = scroller?.scrollTop;
-    renderProgress();
-    if (scroller) scroller.scrollTop = offset;
-  }
-  const button = 'px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold min-h-[44px]';
-  function panel() {
-    if (!enabled) return '';
-    const conn = link;
-    if (!conn) return `<section class="rounded-3xl p-4 bg-white dark:bg-surface space-y-2">
-      <h3 class="font-bold">Private partner sync</h3>
-      <p class="text-sm">This board is on your phone. Sign in to share scores and selected photos with your partner.</p>
-      <button class="${button}" onclick="GymieDuo.login()">Connect this profile</button></section>`;
-    if (state.activeProfile !== conn.member.slot) return `<button class="${button}" onclick="GymieDuo.logout()">Disconnect other profile</button>`;
-    if (Date.now() - conn.lastRead > 60000 && !conn.reading) queueMicrotask(() => refresh(conn));
-    return `<section class="rounded-3xl p-4 bg-white dark:bg-surface space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="font-bold">Private partner sync</h3>
-        <button class="${button}" onclick="GymieDuo.logout()">Sign out</button>
-      </div>
-      <p role="status" class="text-sm">${conn.pending || conn.readError ? 'Sync pending. Check your connection.' :
-        !conn.lastRead ? 'Connecting…' : conn.live ? 'Connected in real time.' : 'Connected. Refreshing periodically.'}
-        ${!conn.partner ? 'Waiting for your partner’s first sync.' : ''}</p>
-      <button class="text-sm font-bold text-blue-600 min-h-[44px]" onclick="GymieDuo.retry()">Refresh now</button>
-      ${conn.photos.length ? `<h4 class="font-bold">Shared photos</h4>
-      <div class="grid grid-cols-2 gap-2">
-        ${conn.photos.map(ph => `<figure class="rounded-2xl overflow-hidden bg-slate-50 dark:bg-surface2">
-          ${conn.urls.has(ph.id) ? `<img loading="lazy" class="w-full h-28 object-cover" src="${conn.urls.get(ph.id)}" alt="${escape(ph.caption)}">` : '<p class="p-2 text-xs">Photo unavailable</p>'}
-          <figcaption class="p-2 text-xs break-words">${ph.user_id === conn.member.user_id ? 'You' : 'Partner'} · ${escape(ph.caption)}</figcaption>
-          ${ph.user_id === conn.member.user_id ? `<button class="px-2 text-sm min-h-[44px] text-rose-600" onclick="GymieDuo.remove('${escape(ph.id)}')">Unshare</button>` : ''}
-        </figure>`).join('')}
-      </div>` : '<p class="text-sm">Choose a local photo below to share it.</p>'}
-    </section>`;
-  }
-  function rows(local) {
-    if (!link || state.activeProfile !== link.member.slot) return local;
-    const other = link.partner;
-    return local.flatMap(row => {
-      const slot = row.badge === 'M' ? 'male' : 'female';
-      if (slot === link.member.slot) return [row];
-      if (slot !== other?.slot) return [];
-      return [{ ...row, sess: other.sessions, vol: other.volume_kg,
-        pts: other.week_start === monday(today()) ? other.points : 0 }];
+}
+let loading;
+export function createDuo(slot, notify, message) {
+  const bucket = 'gymie-duo';
+  let link, disposed = false, showing = false, connecting = false;
+  let workouts = [], trails = [];
+  const visible = () => showing && !document.hidden && !disposed;
+  const showToast = text => { if (!disposed) message(text); };
+  const repaint = () => {
+    if (disposed) return;
+    if (!link) { notify(null); return; }
+    const { partner, member, lastRead, pending, readError, live, photos, urls } = link;
+    const own = pairStats(slot, workouts, trails);
+    notify({
+      own, live, pending: pending || readError, connected: Boolean(lastRead),
+      other: partner && {...partner, points: partner.week_start === own.week_start ? partner.points : 0},
+      photos: photos.map(p => ({id:p.id, own:p.user_id === member.user_id, caption:p.caption, url:urls.get(p.id)}))
     });
-  }
-
+  };
   function loadSDK() {
     if (!loading) loading = new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -84,97 +61,73 @@ window.GymieDuo = (() => {
     return loading;
   }
 
-  function login() {
-    if (!enabled || link) return;
-    openSheet(`<form id="duo-login" class="space-y-3">
-      <h2 class="font-bold">Connect ${escape(state.profiles[state.activeProfile].name)}</h2>
-      <p class="text-sm">Share this profile’s weekly points, session count and total kg with your partner while signed in. Photos stay on this phone until you share them. Your last shared totals and photos remain available after sign out.</p>
-      <label class="block text-sm">Email<input class="w-full p-3 rounded-xl bg-slate-100 dark:bg-surface2 text-base" type="email" autocomplete="username" required></label>
-      <label class="block text-sm">Password<input class="w-full p-3 rounded-xl bg-slate-100 dark:bg-surface2 text-base" type="password" autocomplete="current-password" required></label>
-      <p role="alert" class="text-sm text-rose-600"></p>
-      <button type="submit" class="${button}">Sign in and share scores</button>
-      <button type="button" class="p-3 text-sm" onclick="this.form.reset();closeSheet()">Cancel</button>
-    </form>`);
-    const form = document.getElementById('duo-login');
-    const slot = state.activeProfile;
-    form.onsubmit = async event => {
-      event.preventDefault();
-      const [email, password, submit] = form.elements;
-      if (submit.disabled) return;
-      submit.disabled = true;
-      form.querySelector('[role=alert]').textContent = 'Connecting…';
-      let db;
-      try {
-        const sdk = await loadSDK();
-        db = sdk.createClient(config.url, config.publishableKey, {
-          auth: { detectSessionInUrl: false, persistSession: false },
-          global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) }
-        });
-        const { data, error } = await db.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
-        password.value = '';
-        if (error) throw error;
-        const { data: member } = await db.from('gymie_duo_members').select('user_id,pair_id,slot')
-          .eq('user_id', data.user.id).single();
-        if (!member || member.slot !== slot || state.activeProfile !== slot || !form.isConnected ||
-          form.closest('.hidden') || link) throw new Error('Pair unavailable');
-        closeSheet();
-        form.reset();
-        const conn = link = { db, member, urls: new Map(), photos: [], lastRead: 0 };
-        db.auth.onAuthStateChange(event => {
-          if (event === 'SIGNED_OUT' && link === conn) disconnect(conn);
-        });
-        const channel = db.channel('duo-' + member.pair_id);
-        for (const table of ['gymie_duo_photos','gymie_duo_scores']) {
-          for (const event of ['INSERT','UPDATE']) {
-            channel.on('postgres_changes', { event, schema: 'public', table, filter: 'pair_id=eq.' + member.pair_id },
-              () => refresh(conn));
-          }
+  async function login(email, password) {
+    if (!enabled || link || connecting || disposed) return;
+    connecting = true;
+    let db;
+    try {
+      const sdk = await loadSDK();
+      if (disposed) return;
+      db = sdk.createClient(config.url, config.publishableKey, {
+        auth: { detectSessionInUrl: false, persistSession: false },
+        global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) }
+      });
+      const { data, error } = await db.auth.signInWithPassword({ email: email.trim(), password });
+      if (error || disposed) throw Error('Login unavailable');
+      const { data: member } = await db.from('gymie_duo_members').select('user_id,pair_id,slot')
+        .eq('user_id', data.user.id).single();
+      if (!member || member.slot !== slot || member.user_id !== data.user.id || disposed) throw Error('Pair unavailable');
+      const conn = link = { db, member, urls: new Map(), photos: [], lastRead: 0 };
+      db.auth.onAuthStateChange(event => {
+        if (event === 'SIGNED_OUT' && link === conn) disconnect(conn);
+      });
+      const channel = db.channel('duo-' + member.pair_id);
+      for (const table of ['gymie_duo_photos','gymie_duo_scores']) {
+        for (const event of ['INSERT','UPDATE']) {
+          channel.on('postgres_changes', { event, schema: 'public', table, filter: 'pair_id=eq.' + member.pair_id },
+            () => refresh(conn));
         }
-        channel.subscribe(status => {
-          if (link !== conn) return;
-          conn.live = status === 'SUBSCRIBED';
-          if (conn.live) refresh(conn);
-          else repaint();
-        });
-        conn.timer = setInterval(() => { if (visible()) retry(); }, 60000);
-        retry();
-        repaint();
-      } catch {
-        if (db && link?.db === db) logout();
-        else if (db) db.auth.signOut({scope: 'local'}).finally(() => db.auth.dispose()).catch(() => {});
-        form.querySelector('[role=alert]').textContent = 'Check your connection, credentials and assigned profile.';
-      } finally {
-        password.value = '';
-        submit.disabled = false;
       }
-    };
+      channel.subscribe(status => {
+        if (link !== conn) return;
+        conn.live = status === 'SUBSCRIBED';
+        if (conn.live) refresh(conn);
+        else repaint();
+      });
+      conn.timer = setInterval(() => { if (!document.hidden) retry(); }, 60000);
+      retry();
+      repaint();
+    } catch {
+      if (db && link?.db === db) logout();
+      else if (db) closeClient(db);
+      showToast('Check your connection, credentials and assigned profile.');
+    } finally { connecting = false; }
   }
 
+  function closeClient(db) {
+    db.removeAllChannels().catch(() => {});
+    db.auth.signOut({scope: 'local'}).finally(() => db.auth.dispose?.()).catch(() => {});
+  }
+
+  function logout() {
+    const conn = link;
+    if (!conn) return;
+    disconnect(conn);
+    closeClient(conn.db);
+  }
   function disconnect(conn) {
     if (link !== conn) return;
     link = null;
     clearInterval(conn.timer);
-    conn.db.auth.dispose().catch(() => {});
     conn.db.removeAllChannels().catch(() => {});
     conn.urls.forEach(url => URL.revokeObjectURL(url));
     conn.urls.clear();
     repaint();
   }
-  function logout() {
-    const conn = link;
-    if (!conn) return;
-    disconnect(conn);
-    conn.db.auth.signOut({scope: 'local'}).catch(() => {});
-  }
   function changed() {
     const conn = link;
-    if (!conn) return;
-    if (state.activeProfile !== conn.member.slot) return logout();
-    const p = state.profiles[conn.member.slot];
-    const history = (p.history || []).filter(h => !h.demo);
-    const data = { ...conn.member, sessions: history.length,
-      volume_kg: Math.round(history.reduce((a,h) => a + (Number(h.vol) || 0), 0)),
-      week_start: monday(today()), points: score(p) };
+    if (!conn || disposed) return;
+    const data = { ...conn.member, ...pairStats(slot, workouts, trails) };
     const version = JSON.stringify(data);
     if (conn.writing) { conn.dirty = true; return; }
     if (version === conn.written && !conn.pending) return;
@@ -228,26 +181,17 @@ window.GymieDuo = (() => {
     if (link) refresh(link);
   }
 
-  function canShare(photo) {
-    return link && link.member.slot === state.activeProfile && photo &&
-      (photo.profileId ? photo.profileId === state.activeProfile : photo.author === state.profiles[state.activeProfile].name)
-      && /^data:image\/(?:png|jpe?g|webp);base64,/i.test(photo.img);
-  }
-  function shareButton(photo) {
-    const idx = state.communityPhotos?.indexOf(photo) ?? -1;
-    if (idx < 0 || !canShare(photo)) return '';
-    return `<button class="text-sm text-blue-600 min-h-[44px]" onclick="GymieDuo.share(${idx})">Share with partner</button>`;
-  }
-  async function share(idx) {
-    const conn = link, ph = state.communityPhotos?.[idx];
-    if (!canShare(ph) || conn.busy) return;
+  async function share(ph) {
+    const conn = link;
+    if (!conn || conn.busy || ph?.profileKey !== slot ||
+        !/^data:image\/(?:png|jpe?g|webp);base64,/i.test(ph.imageData)) return;
     const caption = prompt('Share this photo with your partner? Edit the caption or cancel.', ph.caption || '');
     if (caption == null) return;
     conn.busy = true;
     try {
       // Re-encode locally to bound transfer size and discard camera metadata.
       const img = new Image();
-      img.src = ph.img;
+      img.src = ph.imageData;
       await img.decode();
       const canvas = document.createElement('canvas');
       const scale = Math.min(1, 960 / Math.max(img.naturalWidth,img.naturalHeight));
@@ -261,7 +205,7 @@ window.GymieDuo = (() => {
       const store = conn.db.storage.from(bucket);
       const upload = await store.upload(path(row), blob, { contentType:'image/jpeg', cacheControl:'0' });
       if (upload.error) throw upload.error;
-      if (conn !== link) return;
+      if (conn !== link) { await store.remove([path(row)]); return; }
       const insert = await conn.db.from('gymie_duo_photos').insert(row);
       if (insert.error) {
         if (insert.status >= 400 && insert.status < 500) await store.remove([path(row)]);
@@ -283,37 +227,21 @@ window.GymieDuo = (() => {
       showToast(error ? 'Hidden. Storage clean-up pending.' : 'Removed from the shared wall');
     } catch { showToast('Removal not confirmed. Refresh to check.'); }
   }
-  function pushControls() {
-    if (!enabled || !config.vapidPublicKey) return '';
-    if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window))
-      return '<p class="text-sm">On iPhone, add Gymie to your Home Screen and open it there for notifications.</p>';
-    return `<div class="space-y-2">
-      <h4 class="font-bold">Push notifications</h4>
-      <p class="text-sm">The last applied schedule runs on workout days in Johannesburg time, even after sign out. Apply again after editing times or rest days. Stop here to cancel.</p>
-      ${link ? `<button class="${button}" onclick="GymieDuo.push(true)">Apply push schedule</button>` :
-        '<p class="text-sm">Connect in Progress › Duo &amp; Club to apply your schedule.</p>'}
-      <button class="p-3 text-sm font-bold text-rose-600" onclick="GymieDuo.push(false)">Stop on this phone</button>
-      <p id="duo-push-note" class="text-sm" role="status"></p>
-    </div>`;
-  }
   let pushBusy = false;
-  async function push(apply) {
-    if (pushBusy || !enabled || !config.vapidPublicKey) return;
-    const conn = link, prefs = state.profiles[state.activeProfile].prefs || {};
-    const note = document.getElementById('duo-push-note');
-    if (!note) return;
-    const times = [...new Set(prefs.reminders || [])];
-    const days = [0,1,2,3,4,5,6].filter(day => !(prefs.restDays || []).includes(day));
-    if (apply && (!conn || !prefs.remindersOn || !days.length || !times.length || times.length > 8)) {
-      note.textContent = 'Sign in, enable reminders and choose 1 to 8 times and at least one training day.';
+  async function push(apply, times, days) {
+    if (pushBusy || !pushEnabled || disposed) return;
+    const conn = link;
+    if (apply && (!conn || !days.length || !times.length || times.length > 8 ||
+        times.some(time => !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)))) {
+      showToast('Sign in, select training days and add one to eight times.');
       return;
     }
     pushBusy = true;
-    note.textContent = 'Updating…';
+    showToast('Updating…');
     let created;
     try {
       if (apply && await Notification.requestPermission() !== 'granted') {
-        note.textContent = 'Notifications are off in your system settings.';
+        showToast('Notifications are off in your system settings.');
         return;
       }
       const registration = await navigator.serviceWorker.getRegistration();
@@ -326,10 +254,10 @@ window.GymieDuo = (() => {
           if (conn) {
             const { error } = await conn.db.from('gymie_duo_push').delete()
               .eq('user_id', conn.member.user_id).eq('endpoint', sub.endpoint);
-            if (error) { note.textContent = 'Stopped on phone. Server clean-up pending.'; return; }
+            if (error) { showToast('Stopped on phone. Server clean-up pending.'); return; }
           }
         }
-        note.textContent = 'Push stopped on this phone.';
+        showToast('Push stopped on this phone.');
         return;
       }
       if (!sub) {
@@ -342,15 +270,31 @@ window.GymieDuo = (() => {
       await conn.db.from('gymie_duo_push').upsert({
         user_id: conn.member.user_id, endpoint, p256dh: keys.p256dh, auth_key: keys.auth, times, days
       }, { onConflict: 'user_id' }).throwOnError();
-      note.textContent = 'Scheduled on this phone at ' + times.join(', ') + ' SAST.';
+      showToast('Scheduled on this phone at ' + times.join(', ') + ' SAST.');
     } catch {
       if (created) await created.unsubscribe().catch(() => {});
-      note.textContent = 'Update not confirmed. Check your connection and try again.';
+      showToast('Update not confirmed. Check your connection and try again.');
     } finally { pushBusy = false; }
   }
+  const wake = () => { if (!document.hidden) retry(); };
   if (enabled) {
-    window.addEventListener('online',retry);
-    document.addEventListener('visibilitychange',() => { if (!document.hidden) retry(); });
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', wake);
   }
-  return { pushControls, push, score, today, panel, rows, shareButton, login, logout, changed, retry, share, remove };
-})();
+  return {
+    login, logout, retry, share, remove, push,
+    update(newWorkouts, newTrails, visibleNow) {
+      workouts = newWorkouts;
+      trails = newTrails;
+      showing = visibleNow;
+      changed();
+      if (link && visible()) refresh(link);
+    },
+    dispose() {
+      disposed = true;
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', wake);
+      logout();
+    },
+  };
+}

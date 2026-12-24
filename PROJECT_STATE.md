@@ -1,15 +1,11 @@
-# Gymie v13 release notes
+# Gymie v14
 
-This repository contains the mobile PWA, all 36 supplied MP4s, app icons, precompiled styles, local JavaScript libraries, a service worker and setup files for optional services.
+The repository is the release source. AI Studio contributes reviewed code changes. The December 24 merge includes its routine cards, numbered form cues, working-weight suggestions, food portions, trail panel, progress charts and story export. It also includes the earlier device setup, weekly edits, swap and recovery work. Exercise media, the journal publisher, range playback, local history conversion, personal training adjustments, optional 3D, backup controls and partner services live in this same tree.
 
-## Changes from the supplied package
+Use the same Pages address for this temporary installation. Git commit efe7ac19a52063da2f8e86cd2def2271b4bb6471 retains the previous complete static release. Export data before changing origin. Do not clear local storage when upgrading.
 
-* Deduplicated photography, embedded compressed WebP assets, added the missing manifest and service worker registration, and removed network catalogues from startup.
-* Replaced sample activity with real logs, saved set details, timestamp-based timers, workout resumption, actual GPS tracking and reviewable CSV imports.
-* Replaced the nonfunctional turnstile graphic with club links and an eight-day personal planner. The partner wall starts empty. The weekly board uses local activity until connected.
-* Three video IDs now describe the supplied footage. All 36 supplied video files retain their original binary contents.
-* Kept the lightweight static app and AI Studio implementation separate. No account, billing details, backend secret or native signing material is part of this repository.
+## Outstanding live checks
 
-## Operational checks
-
-Open the installed app online once, then test offline launch and workout video playback. Before relying on sharing, configure an isolated project and test the pair and an unrelated account. Check the first scheduled issue, push permission and notification delivery independently. Real-device GPS, iPhone installation, club systems and external services require verification in their own environments.
+* Install and relaunch on physical iPhones and iPads. Check background recovery, offline video seeking and the startup artwork.
+* Before private rollout, configure and test the selected private server with both accounts. Confirm role isolation and actual two-phone transfer. Studio secrets stay in Studio.
+* The Sunday journal workflow needs a dedicated Actions key. Partner Web Push needs its separate VAPID and scheduling configuration. HealthKit, Watch streaming and native playback controls require a signed native app.

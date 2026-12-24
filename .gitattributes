@@ -1,0 +1,3 @@
+# Precompiled modules include upstream shader strings. Diff the source instead.
+assets/*.js linguist-generated=true -diff
+assets/*.css linguist-generated=true -diff
