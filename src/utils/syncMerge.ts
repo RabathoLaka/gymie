@@ -83,6 +83,7 @@ export function deriveProfileMetricsFromLogs(
   workouts: LoggedWorkout[],
   trails: TrailSession[],
   now: Date = new Date(),
+  recovery: readonly import('../types/gymie').RecoveryLogEntry[] = [],
 ): Pick<HouseholdProfile, 'weeklyWorkouts' | 'weeklyKm' | 'vitalityPoints' | 'streakDays'> {
   const cutoff = new Date(now);
   cutoff.setDate(cutoff.getDate() - 6);
@@ -109,12 +110,14 @@ export function deriveProfileMetricsFromLogs(
     (sum, t) => sum + (t.durationMin >= 30 ? 200 : t.durationMin >= 15 ? 100 : 0),
     0,
   );
-  const vitalityPoints = workoutVitality + trailVitality;
+  const rests=recovery.filter(entry=>entry.profileKey===profile.profileKey);
+  const vitalityPoints = workoutVitality + trailVitality + rests.filter(withinWeek).reduce((n,r)=>n+Math.max(0,r.pointsAwarded||0),0);
 
   // Compute consecutive active days streak ending today or yesterday
   const activeDates = new Set<string>([
     ...profileWorkouts.map((w) => w.loggedDate),
     ...profileTrails.map((t) => t.loggedDate),
+    ...rests.map(r=>r.loggedDate),
   ]);
 
   let streakDays = 0;

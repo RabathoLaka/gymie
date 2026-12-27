@@ -76,7 +76,7 @@ test('published shell resolves offline under /gymie/ including all iOS launch im
   const entry = html.match(/<script [^>]*src="([^"]+\.js)"/)?.[1];
   assert.ok(entry);
   assert.ok(/serviceWorker\.register\(["'`]\.\/sw\.js["'`]/.test(read(entry)), 'Register the worker from this project root');
-  assert.match(read('sw.js'), /gymie-v14-[a-f\d]{12}/);
+  assert.match(read('sw.js'), /gymie-v15-[a-f\d]{12}/);
   const offline = await app.request({method: 'GET', headers: new Headers(), mode: 'navigate', url: url('?autostart=1')});
   assert.equal(await offline.text(), html);
 });

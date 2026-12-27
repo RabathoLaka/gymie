@@ -1,5 +1,5 @@
 {
-  "name":"Gymie", "short_name":"Gymie", "lang":"en-ZA",
+  "name":"Gymie", "short_name":"Gymie", "lang":"en-GB",
   "description":"Personal training, nutrition and outdoor sessions in South Africa.",
   "id":"./", "start_url":"./", "scope":"./", "display":"standalone",
   "background_color":"#090D16", "theme_color":"#090D16",

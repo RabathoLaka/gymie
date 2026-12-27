@@ -139,3 +139,28 @@ export const usersRelations = relations(users, ({ many }) => ({
   customExercises: many(customExercises),
   trailSessions: many(trailSessions),
 }));
+
+// Isolated Firebase workspaces. A challenge membership exposes only user-selected aggregates.
+import { date, jsonb, primaryKey, uuid } from 'drizzle-orm/pg-core';
+export const accounts = pgTable('gymie_accounts', {
+  uid: text('uid').primaryKey(),
+  username: text('username').unique(),
+  revision: integer('revision').notNull().default(0),
+  snapshot: jsonb('snapshot'),
+  updatedAt: timestamp('updated_at', {withTimezone:true}).notNull().defaultNow(),
+});
+export const challengeGroups = pgTable('gymie_groups', {
+  id: uuid('id').primaryKey(),
+  owner: text('owner').notNull().references(() => accounts.uid, {onDelete:'cascade'}),
+  invitation: uuid('invitation').unique(),
+  title: text('title').notNull(),
+  metric: text('metric').notNull(),
+  target: integer('target').notNull(),
+  starts: date('starts').notNull(),
+  ends: date('ends').notNull(),
+});
+export const challengeMembers = pgTable('gymie_members', {
+  groupId: uuid('group_id').notNull().references(() => challengeGroups.id, {onDelete:'cascade'}),
+  uid: text('uid').notNull().references(() => accounts.uid, {onDelete:'cascade'}),
+  alias: text('alias'), progress: real('progress'), milestone: text('milestone'),
+}, t => [primaryKey({columns:[t.groupId,t.uid]})]);

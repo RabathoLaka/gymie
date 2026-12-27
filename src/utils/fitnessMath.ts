@@ -19,12 +19,61 @@ export function sumMealMacros(meals: Pick<LoggedMeal, 'calories' | 'protein' | '
   );
 }
 
-export function calculateVitalityAward(durationMin: number, intensity: 'light' | 'moderate' | 'high'): number {
+export interface WeeklyMomentumStatus {
+  level: 'Building' | 'Steady' | 'Strong' | 'Peak';
+  pct: number;
+  summary: string;
+}
+
+/**
+ * Ownable Gymie Weekly Momentum score grounded in WHO/ACSM weekly movement guidelines
+ * (150+ active minutes and 2+ strength sessions per week → 900 weekly target).
+ */
+export function calculateMomentumAward(
+  durationMin: number,
+  intensity: 'light' | 'moderate' | 'high',
+): number {
   if (durationMin < 15) return 0;
   if (intensity === 'high' && durationMin >= 30) return 300;
   if (durationMin >= 30) return 200;
   return 100;
 }
+
+export function getWeeklyMomentumLevel(points: number, goal = 900): WeeklyMomentumStatus {
+  const safeGoal = Math.max(100, Math.round(goal));
+  const safePoints = Math.max(0, Math.round(points));
+  const pct = Math.min(100, Math.round((safePoints / safeGoal) * 100));
+
+  if (safePoints >= safeGoal) {
+    return {
+      level: 'Peak',
+      pct,
+      summary: 'Weekly movement goal hit — great consistency.',
+    };
+  }
+  if (pct >= 65) {
+    return {
+      level: 'Strong',
+      pct,
+      summary: 'Strong week — one more session reaches your weekly goal.',
+    };
+  }
+  if (pct >= 30) {
+    return {
+      level: 'Steady',
+      pct,
+      summary: 'Good rhythm started — keep building through the week.',
+    };
+  }
+  return {
+    level: 'Building',
+    pct,
+    summary: 'Log workouts or brisk walks to build weekly momentum.',
+  };
+}
+
+/** @deprecated Alias kept for existing storage/API compatibility — use calculateMomentumAward. */
+export const calculateVitalityAward = calculateMomentumAward;
 
 export function calculateZone2Range(age: number): { minBpm: number; maxBpm: number; maxHr: number } {
   const safeAge = Math.min(85, Math.max(16, Math.round(age)));
@@ -37,13 +86,20 @@ export function calculateZone2Range(age: number): { minBpm: number; maxBpm: numb
 }
 
 export function calculateTrailCalories(
-  activityType: 'Walk' | 'Run' | 'Hike',
+  activityType: 'Walk' | 'Run' | 'Hike' | 'Cycle',
   distanceKm: number,
   bodyWeightKg: number,
 ): number {
   const safeDistance = Math.max(0, distanceKm);
   const safeWeight = Math.max(40, bodyWeightKg);
-  const factor = activityType === 'Run' ? 1.03 : activityType === 'Hike' ? 0.85 : 0.62;
+  const factor =
+    activityType === 'Run'
+      ? 1.03
+      : activityType === 'Hike'
+        ? 0.85
+        : activityType === 'Cycle'
+          ? 0.48
+          : 0.62;
   return Math.round(safeDistance * safeWeight * factor);
 }
 
@@ -76,7 +132,6 @@ export function formatTimer(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
-  if (mins >= 60) return [Math.floor(mins/60), mins%60, secs].map(n=>String(n).padStart(2,'0')).join(':');
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 }
 
@@ -144,7 +199,7 @@ export function buildIcsReminder(params: {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Gymie Personal Performance OS//EN',
+    'PRODID:-//Gymie Fitness App//EN',
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
     `UID:${uid}`,
@@ -176,10 +231,10 @@ export function getEvidenceNutritionSummary(params: {
   return {
     title: `${params.targetCalories} kcal · ${params.targetProtein} g protein daily target`,
     foodFocus:
-      'Anchor meals around lean South African protein (chicken, hake, ostrich, eggs, Greek yoghurt, lean biltong), fibrous vegetables, and whole-food carbs timed around training.',
-    trainingSplit: `Focus: ${params.goal} — pair progressive strength training with Zone 2 walking/hiking and consistent sleep.`,
+      'Build meals around everyday lean protein (chicken, fish, eggs, Greek yoghurt, lean beef or biltong), colourful veg and whole-food carbs timed around workouts.',
+    trainingSplit: `Focus: ${params.goal} — pair steady strength training with brisk walks and good sleep.`,
     evidenceNote:
-      'Body composition and performance respond to total energy balance, 1.6–2.2 g/kg daily protein, hydration at Highveld altitude, and foods you personally enjoy and digest well—not blood type.',
+      'Results respond to total daily calories, 1.6–2.2 g/kg protein, daily hydration and foods you enjoy and digest well — not blood type.',
   };
 }
 

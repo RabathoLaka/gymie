@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Gymie</string>
+<key>CFBundleDisplayName</key><string>Gymie</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>GymieHost</key><string>$(GYMIE_HOST)</string>
+<key>UILaunchScreen</key><dict/>
+<key>NSHealthShareUsageDescription</key>
+<string>Read daily steps, active energy, resting heart rate and sleep to show your own activity and recovery trends in Gymie.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Record your outdoor route only during a tracking session.</string>
+<key>NSCameraUsageDescription</key><string>Scan packaged foods or check your exercise movement when you choose to open the camera.</string>
+<key>NSMicrophoneUsageDescription</key><string>Speak to your trainer when you start a voice session.</string>
+<key>UISupportedInterfaceOrientations</key><array>
+<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string>
+<string>UIInterfaceOrientationLandscapeRight</string><string>UIInterfaceOrientationPortraitUpsideDown</string></array>
+</dict></plist>

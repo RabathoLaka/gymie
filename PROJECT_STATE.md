@@ -1,11 +1,15 @@
-# Gymie v14
+# Gymie 15 release notes
 
-The repository is the release source. AI Studio contributes reviewed code changes. The December 24 merge includes its routine cards, numbered form cues, working-weight suggestions, food portions, trail panel, progress charts and story export. It also includes the earlier device setup, weekly edits, swap and recovery work. Exercise media, the journal publisher, range playback, local history conversion, personal training adjustments, optional 3D, backup controls and partner services live in this same tree.
+The release incorporates the Studio Axicube changes, including the subsequent Maps JavaScript only revision. GitHub main is the source of truth. Use the one install link in README. Studio is the private server workspace. Do not publish project exports, credentials, personal records, captured prompts or staged data.
 
-Use the same Pages address for this temporary installation. Git commit efe7ac19a52063da2f8e86cd2def2271b4bb6471 retains the previous complete static release. Export data before changing origin. Do not clear local storage when upgrading.
+## Available on the static installation
 
-## Outstanding live checks
+Local profiles, onboarding, adaptive daily training, weekly routines, exercise guidance, saved sets, local recovery, meal planning, GPS routes, reports, local photo records and portable backups. Some content needs a network connection, including map tiles, barcode product lookup, YouTube, pose model files and interactive 3D assets. The service worker caches the core app and progressively stores the 36 MP4 files as browser capacity permits.
 
-* Install and relaunch on physical iPhones and iPads. Check background recovery, offline video seeking and the startup artwork.
-* Before private rollout, configure and test the selected private server with both accounts. Confirm role isolation and actual two-phone transfer. Studio secrets stay in Studio.
-* The Sunday journal workflow needs a dedicated Actions key. Partner Web Push needs its separate VAPID and scheduling configuration. HealthKit, Watch streaming and native playback controls require a signed native app.
+## Private operation
+
+Use the private build on one controlled HTTPS origin with the existing Studio configuration. Preserve Firebase settings, metadata and database ownership. Apply the account and push schema in order. The verified invitation list controls access. Each account can enable sync and choose challenge totals. Existing shared SQL data needs explicit role confirmation and review. No automatic access to unrelated records is intended.
+
+## Outstanding acceptance
+
+End-to-end approval on actual phones covers Safari installation and upgrades, offline interruption, camera accuracy, GPS continuity, keyboard and assistive technology, partner sign-in, separation and conflict handling, data transfers, live coaching, media entitlement, closed-app notifications and signed HealthKit. The public static installation cannot operate those private services. Background tracking, direct gym equipment, standalone Watch support and live Watch heart rate require further native work. Account access and phone permissions remain under the owner’s control.

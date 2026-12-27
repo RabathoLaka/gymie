@@ -32,8 +32,8 @@ test('cycleRestPreset steps cleanly through rest presets and wraps around', () =
 test('getExerciseFormGuide returns primary/secondary muscles and interactive good-form vs mistake cues', () => {
   const squat = EXERCISES_CATALOG.find((e) => e.id === 'ex-1')!;
   const guide = getExerciseFormGuide(squat);
-  assert.equal(guide.primaryMuscles, 'Quads');
-  assert.equal(guide.secondaryMuscles, 'Glutes');
+  assert.equal(guide.primaryMuscles, 'Quadriceps & Glutes');
+  assert.match(guide.secondaryMuscles, /Hamstrings.*Calves.*Core/);
   assert.ok(guide.focusCues.length >= 3);
   for (const cue of guide.focusCues) {
     assert.ok(cue.goodForm.length > 10);

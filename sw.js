@@ -1,7 +1,7 @@
 'use strict';
 importScripts('./push-sw.js');
 
-const CACHE_NAME = 'gymie-v14-d48ab422c9ae';
+const CACHE_NAME = 'gymie-v15-a91e9d5deb8e';
 const ROOT = self.registration.scope;
 const assetURL = path => new URL(path, ROOT).href;
 const INDEX = assetURL('index.html');
@@ -22,16 +22,33 @@ const SHELL = new Set([
   "assets/apple-splash-iphone-landscape.png",
   "assets/apple-splash-ipad-portrait.png",
   "assets/apple-splash-ipad-landscape.png",
-  "assets/FuelView-Cuj6E3li.js",
-  "assets/ProgressView-TTmYC8io.js",
-  "assets/TrailsView-BesEvQr1.js",
-  "assets/TrainView-4UwgRLr4.js",
+  "assets/AccountView-Ch-HKwv7.js",
+  "assets/FuelView-CkqEHYuK.js",
+  "assets/ProgressView-EPOXehmG.js",
+  "assets/TrailsView-QVRjR7J1.js",
+  "assets/TrainView-Dc5Vnz_H.js",
   "assets/TrainView-HPSEOE00.css",
-  "assets/app-Ds8cA2G9.css",
+  "assets/app-sKyuzpkC.css",
+  "assets/calculator-3BLjvJvQ.js",
+  "assets/circle-check-BcMo8tdh.js",
   "assets/dm-sans-latin-wght-normal-Xz1IZZA0.woff2",
-  "assets/gymie-Bh8bWsC8.js",
+  "assets/drag-measure-CYeEQgMZ.js",
+  "assets/esm-CBwkKv0h.js",
+  "assets/footprints-DnWEpTzZ.js",
+  "assets/gymie-BoP7CSyq.js",
+  "assets/info-DrltsEi_.js",
+  "assets/layout-fetched-C4R7oOKb.js",
+  "assets/lock-DDGfd_4e.js",
+  "assets/measure-BvLJzhX2.js",
+  "assets/minus-BoVJHaJ8.js",
   "assets/plus-jakarta-sans-latin-wght-normal-eXO_dkmS.woff2",
-  "assets/shuffle-DRYJ20WM.js"
+  "assets/rolldown-runtime-Dl_DZoUm.js",
+  "assets/scale-B90SBlhw.js",
+  "assets/shuffle-C6c2MdZ1.js",
+  "assets/sun-KNbz__qE.js",
+  "assets/triangle-alert-BNIAEWz3.js",
+  "assets/users-Cxi--Q5B.js",
+  "assets/web-rToEEa6h.js"
 ].map(assetURL));
 const VIDEOS = new Set(`
   ankle-mobility arnold-press bb-bench bb-deadlift bb-squat box-jump boxing-rounds
@@ -102,7 +119,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     await self.clients.claim();
     for (const name of await caches.keys()) {
-      if (name !== CACHE_NAME && /^gymie-v1(3$|4-[a-f0-9]{12}$)/.test(name)) {
+      if (name !== CACHE_NAME && /^gymie-v1(3$|[45]-[a-f0-9]{12}$)/.test(name)) {
         const old = await caches.open(name);
         if (await old.match(INDEX)) {
           const cache = await caches.open(CACHE_NAME);

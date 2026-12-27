@@ -24,7 +24,8 @@ export default defineConfig({
     user,
     password,
     database: sqlDbName,
-    ssl: false,
+    ssl: /^(?:\/|localhost$|127\.0\.0\.1$|::1$)/.test(sqlHost)
+      ? false : { rejectUnauthorized: true, ca: process.env.SQL_CA_CERT?.replace(/\\n/g, '\n') },
   },
-  verbose: true,
+  verbose: false,
 });

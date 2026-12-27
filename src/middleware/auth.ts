@@ -20,9 +20,10 @@ export const requireAuth = async (
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
+  res.setHeader('Cache-Control', 'private, no-store');
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Sign in with an authorised household Google account first.' });
+    res.status(401).json({ error: 'Sign in to Gymie first.' });
     return;
   }
 
@@ -34,9 +35,8 @@ export const requireAuth = async (
 
   let decoded: DecodedIdToken;
   try {
-    decoded = await adminAuth.verifyIdToken(token);
-  } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
+    decoded = await adminAuth.verifyIdToken(token, true);
+  } catch {
     res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     return;
   }
@@ -72,7 +72,7 @@ export function enforceProfileWriteAccess(
   }
   if (!canWriteProfileKey(req.household, profileKey)) {
     res.status(403).json({
-      error: `Signed-in account (${req.household.email}) can only update its own partner profile.`,
+      error: `This profile is outside your account.`,
     });
     return false;
   }

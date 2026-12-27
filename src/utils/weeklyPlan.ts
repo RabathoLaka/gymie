@@ -1,12 +1,26 @@
 import type { ProfileKey, WorkoutPlanDay } from '../types/gymie';
 
-export type WeeklyPlanByProfile = Record<ProfileKey, WorkoutPlanDay[]>;
+export type WeeklyPlanByProfile = Record<string, WorkoutPlanDay[]>;
 
 export function cloneWeeklyPlans(plans: WeeklyPlanByProfile): WeeklyPlanByProfile {
-  return {
-    male: plans.male.map((d) => ({ ...d, exerciseIds: [...d.exerciseIds] })),
-    female: plans.female.map((d) => ({ ...d, exerciseIds: [...d.exerciseIds] })),
-  };
+  const out: WeeklyPlanByProfile = {};
+  for (const [key, days] of Object.entries(plans)) {
+    if (Array.isArray(days)) {
+      out[key] = days.map((d) => ({ ...d, exerciseIds: [...d.exerciseIds] }));
+    }
+  }
+  return out;
+}
+
+export function getPlanForProfile(
+  plans: WeeklyPlanByProfile,
+  profileKey: ProfileKey,
+  fallbackDays?: WorkoutPlanDay[],
+): WorkoutPlanDay[] {
+  const direct = plans[profileKey];
+  if (Array.isArray(direct) && direct.length === 7) return direct;
+  if (fallbackDays && fallbackDays.length === 7) return fallbackDays;
+  return plans.male ?? plans.female ?? [];
 }
 
 export function mergeSavedWeeklyPlans(
@@ -16,10 +30,13 @@ export function mergeSavedWeeklyPlans(
   const base = cloneWeeklyPlans(defaults);
   if (!saved) return base;
 
-  for (const key of ['male', 'female'] as const) {
+  const keys = new Set([...Object.keys(base), ...Object.keys(saved)]);
+  for (const key of keys) {
     const candidate = saved[key];
     if (!Array.isArray(candidate) || candidate.length !== 7) continue;
-    base[key] = base[key].map((defDay, idx) => {
+    const refDays = base[key] ?? base.male ?? [];
+    if (refDays.length !== 7) continue;
+    base[key] = refDays.map((defDay, idx) => {
       const row = candidate[idx];
       if (!row || typeof row !== 'object') return defDay;
       const exerciseIds = Array.isArray(row.exerciseIds)
@@ -53,8 +70,11 @@ export function updateWeeklyPlanDay(
   patch: Partial<Pick<WorkoutPlanDay, 'title' | 'focus' | 'durationMin' | 'programTag' | 'isRecovery' | 'exerciseIds'>>,
 ): WeeklyPlanByProfile {
   const next = cloneWeeklyPlans(plans);
+  if (!next[profileKey] && next.male) {
+    next[profileKey] = next.male.map((d) => ({ ...d, exerciseIds: [...d.exerciseIds] }));
+  }
   const targetList = next[profileKey];
-  if (dayIndex < 0 || dayIndex >= targetList.length) return next;
+  if (!targetList || dayIndex < 0 || dayIndex >= targetList.length) return next;
 
   const existing = targetList[dayIndex];
   const cleanedIds =
@@ -87,6 +107,7 @@ export function resetProfileWeeklyPlan(
   profileKey: ProfileKey,
 ): WeeklyPlanByProfile {
   const next = cloneWeeklyPlans(plans);
-  next[profileKey] = defaults[profileKey].map((d) => ({ ...d, exerciseIds: [...d.exerciseIds] }));
+  const fallback = defaults[profileKey] ?? defaults.male ?? [];
+  next[profileKey] = fallback.map((d) => ({ ...d, exerciseIds: [...d.exerciseIds] }));
   return next;
 }

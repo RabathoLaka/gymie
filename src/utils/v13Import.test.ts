@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migrateV13, exportGymieBackup, importGymieBackup } from './v13Import';
+import { migrateV13, exportGymieBackup, importGymieBackup, recoverLegacyRoute } from './v13Import';
 import { getElapsedSessionSeconds, countDraftProgress } from './workoutSession';
 
 function local() {
@@ -140,4 +140,123 @@ test('storage-keyed Studio import preserves roles and detaches numeric foreign c
   assert.equal(target.read(after).meals[0].id, 'restored-cloud-21');
   assert.equal(target.read(after).meals[0].profileKey, 'female');
   assert.equal(target.getItem('gymie_sync_queue_v1'), null);
+});
+
+const extraKey='member-3';
+const accountPrefs='gymie_app_preferences_v1';
+const routeKey='gymie_active_route_draft_v2';
+const fakeRoute={activityType:'Walk',distanceKm:0,startedAtMs:1,accumulatedPausedMs:0,pausedAtMs:null,points:[{lat:0,lng:0,timestampMs:1}]};
+function modern() {
+  const db=local();
+  db.setItem(before,fixture);
+  migrateV13(db);
+  const state=db.read(after);
+  state.profiles[extraKey]={...state.profiles.female,profileKey:extraKey,name:'Fixture C',targetFibre:8,bodyWeightKg:1};
+  state.activeProfileKey=extraKey;
+  state.bodyMetrics=[{id:'fixture-metric',weightKg:1,loggedDate:date,profileKey:extraKey}];
+  state.workouts[0].setsByExId={'ex-1':db.read(history).female['ex-1'].completedSets};
+  db.setItem(after,JSON.stringify(state));
+  db.setItem('gymie_meal_plan_v1_'+extraKey,JSON.stringify([{...state.meals[0],profileKey:extraKey,fibre:7,goalFitLabel:'Good fit'}]));
+  db.setItem(accountPrefs,JSON.stringify({notificationsEnabled:true,spotifyConnected:true,appleMusicConnected:true,accentId:'ocean',highContrast:true}));
+  db.setItem('gymie_daily_steps_v1',JSON.stringify([{loggedDate:date,profileKey:extraKey,steps:0,stepsAvailable:false,source:'device_sensor',sleepHours:1}]));
+  db.setItem('gymie_ex_rest_prefs_v1_'+extraKey,JSON.stringify({'Warm-Up/ex-1':42}));
+  db.setItem('gymie_coach_memory_v1',JSON.stringify({[extraKey]:[{id:'example',category:'goal',note:'Fixture',createdAtIso:date}]}));
+  db.setItem(routeKey,JSON.stringify(fakeRoute));
+  return db;
+}
+
+test('expanded backup retains new slots, set details, meals and health logs without connections or consent',()=>{
+  const original=modern(), target=local();
+  const file=exportGymieBackup(original);
+  assert.equal(file.includes('notificationsEnabled'),false);
+  assert.equal(file.includes('spotifyConnected'),false);
+  target.setItem(accountPrefs,JSON.stringify({appleMusicConnected:true,notificationsEnabled:false}));
+  importGymieBackup(file,target);
+  const state=target.read(after);
+  assert.equal(state.profiles[extraKey].targetFibre,8);
+  assert.equal(state.bodyMetrics[0].profileKey,extraKey);
+  assert.equal(state.workouts[0].setsByExId['ex-1'].length,2);
+  assert.equal(target.read('gymie_meal_plan_v1_'+extraKey)[0].fibre,7);
+  assert.equal(target.read('gymie_daily_steps_v1')[0].stepsAvailable,false);
+  assert.equal(target.read('gymie_ex_rest_prefs_v1_'+extraKey)['Warm-Up/ex-1'],42);
+  assert.equal(target.read('gymie_coach_memory_v1')[extraKey].length,1);
+  assert.ok(target.read(routeKey+'_'+extraKey).pausedAtMs);
+  assert.deepEqual(target.read(accountPrefs),{accentId:'ocean',highContrast:true,appleMusicConnected:true,notificationsEnabled:false});
+  assert.match(importGymieBackup(file,target),/Added 0/);
+});
+
+test('Studio personal exports merge supporting logs, leave sharing off and preserve existing data',()=>{
+  const target=local();
+  const dailyLog={profileKey:extraKey,loggedDate:date};
+  const data={...modern().read(after),theme:undefined,customExercises:undefined,bookings:undefined,
+    hydrationLogs:[{...dailyLog,id:'h',waterMl:1,coffeeCups:0}],
+    recoveryLogs:[{...dailyLog,id:'r',activityType:'rest_day',label:'Fixture',durationMin:1,pointsAwarded:0}],
+    dailySteps:[{...dailyLog,steps:4,source:'manual'}],
+    personalGoals:[{profileKey:extraKey,id:'g',category:'cardio',title:'Fixture',baselineValue:0,targetValue:1,unit:'km',reviewDate:day(2),createdAtIso:date}],
+    scheduledSessions:[{id:'s',profileKey:extraKey,trainerRole:'physio',trainerName:'Fixture',title:'Fixture',durationMin:1,scheduledDate:day(1),scheduledTime:'01:00',status:'scheduled'}],
+    challenges:[{id:'c',createdByKey:extraKey,title:'Fixture',metric:'steps',unit:'steps',targetValue:1,startDate:date,endDate:day(2),rewardBadge:'Fixture',participantKeys:[extraKey],shareOptInKeys:[extraKey],isShared:true}],
+    preferences:{accentId:'indigo',notificationsEnabled:true}};
+  target.setItem('gymie_daily_steps_v1',JSON.stringify([{...dailyLog,steps:1,source:'manual'}]));
+  importGymieBackup(JSON.stringify(data),target);
+  assert.equal(target.read('gymie_daily_steps_v1')[0].steps,1);
+  for(const key of ['hydration_logs','recovery_logs','scheduled_sessions','personal_goals','challenges'])assert.equal(target.read('gymie_'+key+'_v1').length,1);
+  assert.equal(target.read('gymie_challenges_v1')[0].isShared,false);
+  assert.deepEqual(target.read('gymie_challenges_v1')[0].shareOptInKeys,[]);
+  assert.equal(target.read(accountPrefs).notificationsEnabled,undefined);
+  assert.match(importGymieBackup(JSON.stringify(data),target),/Added 0/);
+  const prior=Array.from(target.entries);
+  data.scheduledSessions[0].scheduledTime='25:61';
+  assert.throws(()=>importGymieBackup(JSON.stringify(data),target));
+  assert.deepEqual(Array.from(target.entries),prior);
+});
+
+test('private export reads only working copy and rejects unrelated keys, routes and malformed roles',()=>{
+  const original=modern(), target=local();
+  const file={format:'gymie-account-15',local:{...Object.fromEntries(original.entries),sync:'yes'},cloud:{extra:true}};
+  importGymieBackup(JSON.stringify(file),target);
+  assert.equal(target.getItem('sync'),null);
+  assert.equal(target.getItem('cloud'),null);
+  const bad={...file,local:{...file.local,[routeKey]:{...fakeRoute,points:[{lat:1000,lng:0,timestampMs:1}]}}};
+  assert.throws(()=>importGymieBackup(JSON.stringify(bad),target));
+  const foreign={...file,local:{...file.local,gymie_daily_steps_v1:[{profileKey:'member-6',loggedDate:date,source:'manual',steps:1}]}};
+  assert.throws(()=>importGymieBackup(JSON.stringify(foreign),target));
+});
+
+test('old route recovery scopes to the current profile, stays paused and leaves conflicts intact',()=>{
+  const original=modern();
+  recoverLegacyRoute(original);
+  const own=routeKey+'_'+extraKey;
+  const saved=original.getItem(own);
+  assert.ok(original.read(own).pausedAtMs);
+  assert.equal(original.getItem(routeKey),null);
+  original.setItem(routeKey,JSON.stringify(fakeRoute));
+  assert.throws(()=>recoverLegacyRoute(original));
+  assert.equal(original.getItem(own),saved);
+  assert.ok(original.getItem(routeKey));
+  original.removeItem(own);
+  original.setItem(routeKey,JSON.stringify({...fakeRoute,profileKey:'male'}));
+  assert.throws(()=>recoverLegacyRoute(original));
+  assert.equal(original.getItem(own),null);
+});
+
+test('existing records and preferences win while a missing profile is added, quota rollback is atomic',()=>{
+  const original=modern(), target=local();
+  target.setItem(before,fixture);
+  migrateV13(target);
+  target.setItem(accountPrefs,JSON.stringify({highContrast:false,accentId:'emerald',spotifyConnected:true}));
+  const raw=exportGymieBackup(original);
+  const prior=Array.from(target.entries);
+  assert.throws(()=>importGymieBackup(raw,{...target,setItem:(k,v)=>{
+    if(k==='gymie_daily_steps_v1')throw Error('quota');
+    target.setItem(k,v);
+  }}));
+  assert.deepEqual(Array.from(target.entries),prior);
+  importGymieBackup(raw,target);
+  assert.equal(target.read(accountPrefs).spotifyConnected,true);
+  assert.equal(target.read(accountPrefs).accentId,'emerald');
+  assert.equal(target.read(accountPrefs).highContrast,false);
+  assert.equal(target.read(after).workouts.length,1);
+  assert.equal(target.read(after).profiles[extraKey].name,'Fixture C');
+  assert.equal(target.read(after).activeProfileKey,'female');
+  assert.equal(target.read(after).bodyMetrics.length,1);
 });

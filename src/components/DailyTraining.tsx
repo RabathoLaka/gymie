@@ -1,3 +1,4 @@
+import { accountStorage as localStorage } from '../utils/accountStorage';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Activity, Flame, Wind } from 'lucide-react';
 import type { ExerciseItem, HouseholdProfile, WorkoutPlanDay } from '../types/gymie';

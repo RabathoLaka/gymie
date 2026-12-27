@@ -22,7 +22,7 @@ test('fails closed and reports unconfigured local-only status when no household 
   }
 });
 
-test('authorises two separate partner accounts onto one shared household with scoped writes', () => {
+test('authorises two separate partner accounts with isolated private workspaces and scoped writes', () => {
   const env = {
     HOUSEHOLD_MALE_EMAIL: 'Member.One@example.com',
     HOUSEHOLD_FEMALE_EMAIL: 'Member.Two@example.com',
@@ -57,8 +57,8 @@ test('authorises two separate partner accounts onto one shared household with sc
   assert.equal(unverified.allowed, false);
 
   if (maleDecision.allowed && femaleDecision.allowed) {
-    // Both separate Google accounts share one canonical household anchor
-    assert.equal(maleDecision.member.householdUid, femaleDecision.member.householdUid);
+    // Partners see only explicitly shared milestones.
+    assert.notEqual(maleDecision.member.householdUid, femaleDecision.member.householdUid);
     assert.equal(canWriteProfileKey(maleDecision.member, 'male'), true);
     assert.equal(canWriteProfileKey(maleDecision.member, 'female'), false);
     assert.equal(canWriteProfileKey(femaleDecision.member, 'female'), true);
@@ -86,4 +86,18 @@ test('single configured household account can manage both profiles', () => {
     assert.equal(canWriteProfileKey(decision.member, 'male'), true);
     assert.equal(canWriteProfileKey(decision.member, 'female'), true);
   }
+});
+
+test('large invitation lists do not share storage or assign one partner role to everyone', () => {
+  const emails = Array.from({ length: 52 }, (_, index) => 'fixture' + index + '@example.org');
+  const cfg = parseHouseholdAuthConfig({ HOUSEHOLD_ALLOWED_EMAILS: [...emails, ...emails].join(',') });
+  assert.equal(cfg.allowedEmails.length, emails.length);
+  const keys = emails.map((email, index) => {
+    const decision = evaluateHouseholdAccess({uid: String(index), email, email_verified: true}, cfg);
+    assert.ok(decision.allowed);
+    return decision.member.householdUid;
+  });
+  assert.equal(new Set(keys).size, emails.length);
+  assert.equal(evaluateHouseholdAccess({email: emails[0], email_verified: true}, cfg).allowed, false);
+  assert.equal(evaluateHouseholdAccess({uid: 'test', email: emails[0], email_verified: false}, cfg).allowed, false);
 });

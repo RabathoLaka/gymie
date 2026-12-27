@@ -8,28 +8,27 @@ import {
   Compass,
   Pencil,
   Play,
-  QrCode,
+  Plus,
   RefreshCw,
   RotateCcw,
-  Send,
   SlidersHorizontal,
   Sparkles,
   TrendingUp,
   UserCheck,
   X,
 } from 'lucide-react';
-import { BRAND_ASSETS, COACH_AGENTS } from '../data/gymieData';
+import { BRAND_ASSETS } from '../data/gymieData';
 import { authFetch } from '../lib/firebase';
 import type {
   AppTab,
-  CoachAgent,
   HouseholdProfile,
   JournalArticle,
   LoggedWorkout,
   ProfileKey,
   WorkoutPlanDay,
 } from '../types/gymie';
-import { formatTimer, getEvidenceNutritionSummary } from '../utils/fitnessMath';
+import { formatTimer, getWeeklyMomentumLevel } from '../utils/fitnessMath';
+import { MAX_GROUP_MEMBERS } from '../utils/groupOnboarding';
 import {
   computeWorkingWeightSuggestions,
   countThisWeekLoggedWeekdayIndices,
@@ -41,13 +40,16 @@ import {
   type ExercisePerformanceRecord,
 } from '../utils/workoutSession';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
+import { ReadAloudBar } from './ReadAloudBar';
+import { YouTubePlaylistSection } from './YouTubePlaylistSection';
 
 interface HomeViewProps {
+  dailyTraining?:React.ReactNode;
   profile: HouseholdProfile;
-  profiles: Record<ProfileKey, HouseholdProfile>;
+  profiles: Record<string, HouseholdProfile>;
+  memberKeys: ProfileKey[];
   activeProfileKey: ProfileKey;
   onSelectProfile: (key: ProfileKey) => void;
-  dailyTraining?: React.ReactNode;
   showFirstRunCard: boolean;
   onQuickSelectDeviceOwner: (key: ProfileKey) => void;
   onOpenFirstRunSetup: () => void;
@@ -60,37 +62,27 @@ interface HomeViewProps {
   onStartDayWorkout: (day: WorkoutPlanDay) => void;
   activeDraft: ActiveWorkoutDraft | null;
   onResumeWorkout: () => void;
-  onOpenClubPass: () => void;
   onNavigate: (tab: AppTab) => void;
   articles: JournalArticle[];
   onReplaceArticle: (article: JournalArticle) => void;
   todayCalories: number;
   todayProtein: number;
   isSignedIn: boolean;
+  regionHint?: string;
   workouts?: LoggedWorkout[];
   exerciseHistory?: Record<string, ExercisePerformanceRecord>;
   onApplyWeightTarget?: (exerciseId: string, nextKg: number) => void;
+  onOpenCoachTeam?: (tab?: 'chat' | 'schedule' | 'review' | 'memory') => void;
+  memoryCount?: number;
 }
 
-const OFFLINE_COACH_REPLIES: Record<string, string> = {
-  thabo:
-    'Add 2.5 kg to your top barbell or dumbbell sets once you hit the top of your rep range at Solid effort (RPE 7–8) across all working sets. Rest 90–120 seconds on compounds.',
-  lerato:
-    'For a 15-minute Highveld finisher at 1,753 m: 5 rounds of 40 s work / 20 s rest alternating Kettlebell Thrusters, Sled or Squat Jumps, and Plank Shoulder Taps. Pace round 1 at 80% so rounds 4–5 stay sharp.',
-  maya:
-    'After Klipriviersberg or Melville Koppies: spend 60 s per side on 90/90 Hip Switches, Couch Quad Release, and Wall Calf Holds, then finish with 2 minutes of slow nasal exhales.',
-  ndlovu:
-    'Anchor each meal around 30–45 g lean SA protein (grilled chicken, hake, ostrich, eggs, Greek yoghurt, or 60 g lean biltong), add fibrous veg and whole-food carbs around training, and aim for 2.5–3 L water daily.',
-  hub:
-    'Keep one clear daily habit: start today’s planned session, log your real kg, reps and effort, and pair 3–4 strength sessions with 2 Johannesburg Zone 2 walks or hikes.',
-};
-
 export const HomeView: React.FC<HomeViewProps> = ({
+  dailyTraining,
   profile,
   profiles,
+  memberKeys,
   activeProfileKey,
   onSelectProfile,
-  dailyTraining,
   showFirstRunCard,
   onQuickSelectDeviceOwner,
   onOpenFirstRunSetup,
@@ -103,32 +95,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onStartDayWorkout,
   activeDraft,
   onResumeWorkout,
-  onOpenClubPass,
   onNavigate,
   articles,
   onReplaceArticle,
   todayCalories,
   todayProtein,
   isSignedIn,
+  regionHint = '',
   workouts = [],
   exerciseHistory = {},
   onApplyWeightTarget,
+  onOpenCoachTeam,
+  memoryCount = 0,
 }) => {
   const isOnline = useOnlineStatus();
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'coaches' | 'journal'>('coaches');
-  const [selectedCoachId, setSelectedCoachId] = useState<CoachAgent['id'] | 'hub'>('thabo');
-  const [question, setQuestion] = useState('');
-  const [coachReply, setCoachReply] = useState<string | null>(null);
-  const [coachNotice, setCoachNotice] = useState<string | null>(null);
-  const [coachError, setCoachError] = useState<string | null>(null);
-  const [coachLoading, setCoachLoading] = useState(false);
-
+  const [guidesOpen, setGuidesOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState<JournalArticle['category']>('smoothies');
   const [refreshingArticle, setRefreshingArticle] = useState(false);
   const [journalError, setJournalError] = useState<string | null>(null);
 
-  // Track 1-tap working-weight progression updates with instant Undo (Tenax Screen 6)
   const [appliedUndo, setAppliedUndo] = useState<{
     exerciseId: string;
     exerciseName: string;
@@ -163,93 +148,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [exerciseHistory],
   );
 
-  const vitalityPct = Math.min(
-    100,
-    Math.round((profile.vitalityPoints / Math.max(1, profile.vitalityGoal)) * 100),
-  );
+  const momentum = getWeeklyMomentumLevel(profile.vitalityPoints, profile.vitalityGoal);
+  const activityPct = momentum.pct;
   const ringCircumference = 2 * Math.PI * 44;
-  const ringOffset = ringCircumference * (1 - vitalityPct / 100);
-
-  const selectedCoach = COACH_AGENTS.find((c) => c.id === selectedCoachId);
+  const ringOffset = ringCircumference * (1 - activityPct / 100);
   const currentArticle = articles.find((a) => a.category === activeCategory) ?? articles[0];
-  const nutritionGuide = getEvidenceNutritionSummary({
-    targetCalories: profile.targetCalories,
-    targetProtein: profile.targetProtein,
-    goal: profile.goal,
-  });
-
-  const askCoach = async (promptText: string) => {
-    const trimmed = promptText.trim();
-    if (!trimmed) {
-      setCoachError('Type a question or tap one of the quick coaching prompts below.');
-      return;
-    }
-
-    setCoachError(null);
-    setCoachNotice(null);
-
-    if (!isOnline) {
-      setCoachNotice('Offline — showing built-in South African coaching guide.');
-      setCoachReply(OFFLINE_COACH_REPLIES[selectedCoachId] ?? OFFLINE_COACH_REPLIES.hub);
-      return;
-    }
-
-    if (!isSignedIn) {
-      setCoachNotice(
-        'This device is using the saved coaching guide. Live AI needs a connected household server.',
-      );
-      setCoachReply(OFFLINE_COACH_REPLIES[selectedCoachId] ?? OFFLINE_COACH_REPLIES.hub);
-      return;
-    }
-
-    setCoachLoading(true);
-    setCoachReply(null);
-
-    try {
-      const res = await authFetch('/api/ai/coach', {
-        method: 'POST',
-        body: JSON.stringify({
-          coachId: selectedCoachId,
-          question: trimmed,
-          profileName: profile.name,
-          goal: profile.goal,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setCoachError(data.error || 'Could not reach AI Coach right now.');
-      } else {
-        setCoachReply(data.answer);
-        setQuestion('');
-      }
-    } catch {
-      setCoachError('Network issue reaching Gymie AI Coach. Check your connection and try again.');
-    } finally {
-      setCoachLoading(false);
-    }
-  };
+  const plannedStrengthDays = weeklyPlan.filter((d) => !d.isRecovery).length;
 
   const handleRefreshJournal = async () => {
     setJournalError(null);
     if (!isOnline) {
-      setJournalError('You are offline — reconnect to generate a fresh journal edition.');
+      setJournalError('You are offline — reconnect to generate a fresh guide.');
       return;
     }
     if (!isSignedIn) {
-      setJournalError(
-        'Sign in with an authorised household account under Progress > Settings to refresh journal articles with AI.',
-      );
+      setJournalError('Sign in under Progress > Settings to refresh guides with AI.');
       return;
     }
     setRefreshingArticle(true);
     try {
       const res = await authFetch('/api/ai/refresh-journal', {
         method: 'POST',
-        body: JSON.stringify({ category: activeCategory }),
+        body: JSON.stringify({ category: activeCategory, regionHint }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setJournalError(data.error || 'Unable to generate a fresh edition right now.');
+        setJournalError(data.error || 'Unable to generate a fresh guide right now.');
       } else {
         onReplaceArticle({
           ...data,
@@ -258,114 +182,123 @@ export const HomeView: React.FC<HomeViewProps> = ({
         });
       }
     } catch {
-      setJournalError('Network error refreshing Weekly Coach Journal.');
+      setJournalError('Network error refreshing guide.');
     } finally {
       setRefreshingArticle(false);
     }
   };
 
-  const plannedDays = weeklyPlan.length;
-
   return (
-    <div className="space-y-6 sm:space-y-8">
-      {/* Non-blocking 30-second first-run personalisation card */}
+    <div className="space-y-6 sm:space-y-7">
+      {/* Frictionless Onboarding Banner (1-tap setup for up to 6 people) */}
       {showFirstRunCard && (
         <section
-          aria-label="Personalise this device"
+          aria-label="Personalise your plan"
           className="rounded-3xl border border-blue-200 bg-blue-50/75 p-4 sm:p-5 dark:border-blue-900/60 dark:bg-blue-950/25"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                Quick Setup · Saved Locally on This Device
+                Quick Setup · Supports up to {MAX_GROUP_MEMBERS} people
               </p>
               <h2 className="mt-0.5 font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                Who trains on this phone or iPad?
+                Tailor Gymie to your goal, kit &amp; Apple Health
               </h2>
             </div>
             <button
               type="button"
               onClick={onDismissFirstRun}
-              aria-label="Dismiss device setup banner"
+              aria-label="Dismiss setup banner"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-white/70 dark:text-slate-400 dark:hover:bg-slate-800"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {(['male', 'female'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onQuickSelectDeviceOwner(key)}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-slate-900 shadow-sm hover:text-blue-700 dark:bg-slate-900 dark:text-white"
-              >
-                <UserCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                <span>I’m {profiles[key].name}</span>
-              </button>
-            ))}
+            {memberKeys.slice(0, 3).map((key) => {
+              const p = profiles[key];
+              if (!p) return null;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onQuickSelectDeviceOwner(key)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-semibold text-slate-900 shadow-sm hover:text-blue-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>I’m {p.name}</span>
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={onOpenFirstRunSetup}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Personalise (30s)</span>
+              <span>Set Up My Plan</span>
             </button>
           </div>
         </section>
       )}
 
-      {/* Top Row: Clean Editorial Greeting + Household Partner Switcher */}
+      {/* Top Row: Clean Greeting + Flexible 1–6 Person Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {profile.clubBranch} · {profile.goal}
+            {profile.goal}
+            {profile.clubBranch ? ` · ${profile.clubBranch}` : ''}
           </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
             Today
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 max-w-full overflow-x-auto no-scrollbar">
           <div
             className="inline-flex items-center rounded-full bg-slate-200/75 p-1 dark:bg-slate-900"
             role="group"
-            aria-label="Switch household partner"
+            aria-label="Switch person"
           >
-            {(['male', 'female'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={activeProfileKey === key}
-                onClick={() => onSelectProfile(key)}
-                className={`min-h-[44px] rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  activeProfileKey === key
-                    ? 'bg-slate-900 text-white shadow-sm dark:bg-blue-600'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-              >
-                {profiles[key].name}
-              </button>
-            ))}
+            {memberKeys.map((key) => {
+              const p = profiles[key];
+              if (!p) return null;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={activeProfileKey === key}
+                  onClick={() => onSelectProfile(key)}
+                  className={`min-h-[40px] rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    activeProfileKey === key
+                      ? 'bg-slate-900 text-white shadow-sm dark:bg-blue-600'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {p.name}
+                </button>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            onClick={onOpenClubPass}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 whitespace-nowrap"
-          >
-            <QrCode className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-            <span className="hidden sm:inline">Club Pass</span>
-          </button>
+          {memberKeys.length < MAX_GROUP_MEMBERS && (
+            <button
+              type="button"
+              onClick={onOpenFirstRunSetup}
+              aria-label="Add another person or edit setup"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* TENAX-INSPIRED OBSIDIAN PLAN HERO + JOHANNESBURG STUDIO PHOTO */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-stretch lg:gap-6">
+      {/* HERO: Today's Workout Card + Quick Launch Photo */}
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-stretch lg:gap-5">
         <div className="flex flex-col justify-between rounded-3xl bg-[#0B1020] p-5 text-white shadow-sm sm:p-7 md:col-span-7 dark:border dark:border-slate-800">
           <div>
             <p className="font-mono-num text-[11px] font-semibold tracking-wider text-blue-300 uppercase">
-              Your Plan · {loggedWeekdaySet.size} / {plannedDays} Sessions This Week
+              Your Plan · {loggedWeekdaySet.size} / {plannedStrengthDays} Workouts This Week
             </p>
             <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
               {draftForProfile ? draftForProfile.title : activeDay.title}
@@ -373,7 +306,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <p className="mt-2 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
               {draftForProfile && draftStats ? (
                 <>
-                  Session in progress ·{' '}
+                  In progress ·{' '}
                   <span className="font-mono-num font-semibold text-blue-300">
                     {draftStats.completedSets}/{draftStats.totalSets} sets
                   </span>{' '}
@@ -388,11 +321,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               )}
             </p>
 
-            {/* 7-Segment Interactive Progress Strip (Tenax Screen 1) */}
+            {/* 7-Day Progress Strip */}
             <div
               className="mt-5 grid grid-cols-7 gap-1.5"
               role="tablist"
-              aria-label="Weekly split progress"
+              aria-label="Weekly plan days"
             >
               {weeklyPlan.map((day, idx) => {
                 const isSelected = idx === selectedDayIdx;
@@ -434,54 +367,50 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-            <p className="text-xs text-slate-300">
-              {activeDay.programTag} ·{' '}
-              <span className="font-mono-num text-white">{activeDay.durationMin} min</span>
-            </p>
-            <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('trails')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 px-4 text-xs font-semibold text-slate-200 hover:bg-white/10 whitespace-nowrap"
+            >
+              <Compass className="h-3.5 w-3.5 text-blue-300" />
+              <span>Outdoor GPS</span>
+            </button>
+            {draftForProfile ? (
               <button
                 type="button"
-                onClick={() => onNavigate('trails')}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 px-4 text-xs font-semibold text-slate-200 hover:bg-white/10 whitespace-nowrap"
+                onClick={onResumeWorkout}
+                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-full bg-white px-5 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
               >
-                <Compass className="h-3.5 w-3.5 text-blue-300" />
-                <span>Trails</span>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>Resume Workout</span>
               </button>
-              {draftForProfile ? (
-                <button
-                  type="button"
-                  onClick={onResumeWorkout}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-5 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Resume Session</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onStartDayWorkout(activeDay)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-5 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Start {activeDay.shortDay}</span>
-                </button>
-              )}
-            </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartDayWorkout(activeDay)}
+                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-full bg-white px-5 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>Start {activeDay.shortDay}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Preserved Gymie Photography Card */}
-        <div className="relative min-h-[200px] sm:min-h-[230px] overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 md:col-span-5">
+        {/* Clean Studio Photo Tile */}
+        <div className="relative min-h-[190px] sm:min-h-[220px] overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 md:col-span-5">
           <img
             src={BRAND_ASSETS.virtualStudio}
-            alt="Athletic couple training together in a sunlit Johannesburg strength studio"
+            alt="People training together in a bright gym studio"
             referrerPolicy="no-referrer"
             className="h-full w-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3 text-white sm:bottom-5 sm:left-5 sm:right-5">
             <div className="min-w-0">
-              <p className="text-xs font-medium text-blue-200">Your goal</p>
+              <p className="text-xs font-medium text-blue-200">
+                {memberKeys.length === 1 ? 'Solo Training' : `Group of ${memberKeys.length}`}
+              </p>
               <p className="mt-0.5 text-sm font-semibold leading-snug sm:text-base">
                 {profile.name} · {profile.goal}
               </p>
@@ -497,20 +426,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
       </section>
+      {dailyTraining}
 
-      {!draftForProfile && dailyTraining}
-
-      {/* TENAX-INSPIRED 2-COLUMN CORE: THIS WEEK'S SESSIONS CHECKLIST + WORKING WEIGHTS */}
+      {/* CORE 2-COLUMN SECTION: THIS WEEK'S PLAN + WORKING WEIGHTS & QUICK STATS */}
       <section className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start">
-        {/* Left: This Week's Sessions Checklist (Tenax Screen 1) */}
         <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827] md:col-span-7">
           <div className="flex items-center justify-between gap-2">
             <p className="font-mono-num text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-              This week’s sessions
+              This week’s workouts
             </p>
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {profile.name}’s Split
-            </span>
+            <button
+              type="button"
+              onClick={() => onEditPlanDay(activeDay.dayIndex)}
+              className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              <Pencil className="h-3 w-3" />
+              <span>Edit {activeDay.shortDay}</span>
+            </button>
           </div>
 
           <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
@@ -547,7 +479,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </p>
                       <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
                         {day.exerciseIds.length} exercises · ~{day.durationMin} min
-                        {day.isRecovery ? ' · Recovery' : ''}
                       </p>
                     </div>
                   </button>
@@ -572,36 +503,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
             })}
           </ul>
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5 pt-2">
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
             <button
               type="button"
               onClick={onRefreshPlan}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:border-blue-500 dark:border-slate-700 dark:text-slate-200"
             >
               <RefreshCw className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Rotate Week</span>
+              <span>Shift Days</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onEditPlanDay(activeDay.dayIndex)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <Pencil className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-              <span>Edit {activeDay.shortDay}</span>
-            </button>
-          </div>
-          <div className="mt-3 text-center">
             <button
               type="button"
               onClick={() => onNavigate('train')}
-              className="min-h-[44px] px-3 text-xs font-semibold text-slate-500 underline underline-offset-4 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+              className="min-h-[42px] px-2 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
             >
-              Open in Train tab
+              See all routines →
             </button>
           </div>
         </div>
 
-        {/* Right: Working Weights & Progressive Overload Suggestions (Tenax Screen 6) */}
+        {/* Right: Working Weights + 4 Plain-English Quick Stats */}
         <div className="space-y-4 md:col-span-5">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex items-center justify-between gap-2">
@@ -613,10 +534,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             {topLoggedLifts.length === 0 ? (
               <div className="mt-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-                Clean slate for {profile.name}. Log your first strength session to track real working weights and unlock automatic +2.5 kg progression suggestions.
+                Log your first strength workout for {profile.name} to track real weights and get automatic +2.5 kg progression tips.
               </div>
             ) : (
-              <div className="mt-3 grid grid-cols-2 gap-2.5 md:grid-cols-1 lg:grid-cols-2">
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
                 {topLoggedLifts.map((rec) => (
                   <div
                     key={rec.exerciseId}
@@ -629,24 +550,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       {rec.weightKg} kg
                     </p>
                     <p className="mt-0.5 font-mono-num text-[11px] text-blue-600 dark:text-blue-400">
-                      {rec.reps ? rec.reps + " reps · " : ""}{rec.effort}
-                      {rec.targetKg && <span className="block">Next {rec.targetKg} kg</span>}
+                      {rec.reps} reps · {rec.effort}
                     </p>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Suggested Overload Adjustments (Tenax Screen 6) */}
             {suggestions.length > 0 && (
               <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
                 <p className="font-mono-num text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                  Suggested adjustments
+                  Ready to move up
                 </p>
-                <div className="mt-2.5 space-y-2.5">
+                <div className="mt-2.5 space-y-2">
                   {suggestions.map((item) => {
                     const alreadyApplied =
-                      exerciseHistory[item.exerciseId]?.targetKg === item.suggestedKg;
+                      appliedUndo?.exerciseId === item.exerciseId &&
+                      appliedUndo.nextKg === item.suggestedKg;
                     return (
                       <div
                         key={item.exerciseId}
@@ -676,13 +596,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                 nextKg: item.suggestedKg,
                               });
                             }}
-                            className={`min-h-[44px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                            className={`min-h-[40px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
                               alreadyApplied
                                 ? 'bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                                 : 'bg-emerald-600 text-white hover:bg-emerald-700'
                             }`}
                           >
-                            {alreadyApplied ? 'Applied' : 'Apply'}
+                            {alreadyApplied ? 'Done' : 'Apply'}
                           </button>
                         )}
                       </div>
@@ -698,7 +618,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-slate-900 px-3.5 py-2 text-xs text-white dark:bg-slate-800"
               >
                 <span className="truncate font-medium">
-                  {appliedUndo.exerciseName} target → {appliedUndo.nextKg} kg
+                  {appliedUndo.exerciseName} → {appliedUndo.nextKg} kg
                 </span>
                 <button
                   type="button"
@@ -715,14 +635,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </div>
 
-          {/* Compact Honest Metrics Grid */}
           <div className="grid grid-cols-2 gap-3">
             <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
-              <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
+              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
                 <svg
                   className="h-full w-full -rotate-90"
                   viewBox="0 0 100 100"
-                  aria-label={`Vitality Active Points ${vitalityPct} percent`}
+                  aria-label={`Weekly momentum ${activityPct} percent, ${momentum.level}`}
                 >
                   <circle
                     cx="50"
@@ -745,14 +664,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     strokeDashoffset={ringOffset}
                   />
                 </svg>
-                <span className="absolute font-mono-num text-[11px] font-bold text-slate-900 dark:text-white">
-                  {vitalityPct}%
+                <span className="absolute font-mono-num text-[10px] font-bold text-slate-900 dark:text-white">
+                  {activityPct}%
                 </span>
               </div>
               <div className="min-w-0">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Vitality (7d)</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Momentum</p>
                 <p className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
                   {profile.vitalityPoints}
+                </p>
+                <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                  {momentum.level}
                 </p>
               </div>
             </div>
@@ -762,13 +684,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onNavigate('fuel')}
               className="flex flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-blue-400 dark:border-slate-800 dark:bg-[#111827]"
             >
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Today’s Fuel</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Food Today</p>
               <p className="mt-0.5 font-mono-num text-base font-bold text-slate-900 dark:text-white">
                 {todayCalories}{' '}
                 <span className="text-[11px] font-normal text-slate-500">kcal</span>
               </p>
               <p className="font-mono-num text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                {todayProtein} g / {profile.targetProtein} g P
+                {todayProtein} g / {profile.targetProtein} g protein
               </p>
             </button>
 
@@ -777,12 +699,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onNavigate('progress')}
               className="flex flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-blue-400 dark:border-slate-800 dark:bg-[#111827]"
             >
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">7-Day Sessions</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Workouts (7d)</p>
               <p className="mt-0.5 font-mono-num text-base font-bold text-slate-900 dark:text-white">
                 {profile.weeklyWorkouts}
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {profile.streakDays > 0 ? `${profile.streakDays} d streak` : 'No streak yet'}
+                {profile.streakDays > 0 ? `${profile.streakDays}d streak` : 'Ready to start'}
               </p>
             </button>
 
@@ -791,371 +713,165 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onNavigate('trails')}
               className="flex flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-blue-400 dark:border-slate-800 dark:bg-[#111827]"
             >
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">7-Day Trails</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Outdoor (7d)</p>
               <p className="mt-0.5 font-mono-num text-base font-bold text-slate-900 dark:text-white">
                 {profile.weeklyKm.toFixed(1)} km
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Johannesburg</p>
+              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                {regionHint || 'Walks & runs'}
+              </p>
             </button>
           </div>
         </div>
       </section>
 
-      {/* Collapsible Coaching & Weekly Journal Drawer — keeps Today crisp while preserving both full suites 1 tap away */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <button
-            type="button"
-            aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen((v) => !v)}
-            className="flex min-h-[44px] flex-1 items-center justify-between gap-3 text-left"
-          >
-            <div className="flex items-start gap-3">
-              <BookOpen className="mt-0.5 h-5 w-5 text-violet-600 dark:text-violet-400 shrink-0" />
-              <div>
-                <h2 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
-                  Coaches &amp; Weekly Journal
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500 sm:text-sm dark:text-slate-400">
-                  4 specialist SA coaches · Johannesburg smoothies, nutrition evidence, gear &amp; trails.
-                </p>
-              </div>
+      {/* AI Coach & Weekly Review Strip (includes ChatGPT export inside) */}
+      {onOpenCoachTeam && (
+        <section
+          aria-label="AI Coach and Weekly Review"
+          className="rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-900 via-[#101935] to-[#1D123D] p-5 text-white shadow-sm sm:p-6 dark:border-slate-800"
+        >
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div className="min-w-0">
+              <p className="font-mono-num text-[11px] font-semibold tracking-wider text-blue-300 uppercase">
+                Smart AI Coach · Built-in &amp; ChatGPT Ready
+              </p>
+              <h2 className="mt-1 font-display text-lg font-bold tracking-tight text-white sm:text-xl">
+                Swap busy machines, check form &amp; review your week
+              </h2>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                Ask your coaching team directly, save joint notes, or copy {profile.name}’s real log straight into ChatGPT in one tap.
+              </p>
             </div>
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-              {drawerOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </span>
-          </button>
-        </div>
-
-        {!drawerOpen && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerTab('coaches');
-                setDrawerOpen(true);
-              }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-4 text-xs font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <UserCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Ask 4 Coaches</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerTab('journal');
-                setDrawerOpen(true);
-              }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-4 text-xs font-semibold text-slate-700 hover:border-violet-400 hover:text-violet-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <BookOpen className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-              <span>Read Weekly Journal · {currentArticle.categoryLabel}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenCoachTeam('chat')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+                <span>Open AI Coach</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenCoachTeam('review')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20 transition-colors whitespace-nowrap"
+              >
+                <TrendingUp className="h-3.5 w-3.5 text-emerald-300" />
+                <span>Weekly Review</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenCoachTeam('memory')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 px-4 text-xs font-semibold text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap"
+              >
+                <span>Notes ({memoryCount})</span>
+              </button>
+            </div>
           </div>
-        )}
+        </section>
+      )}
 
-        {drawerOpen && (
-          <div className="mt-4 border-t border-slate-200 pt-5 dark:border-slate-800">
-            <div
-              className="inline-flex gap-1 rounded-2xl bg-slate-100 p-1 dark:bg-slate-900"
-              role="tablist"
-              aria-label="Coaching and Journal sections"
-            >
+      {/* Simplified Collapsible Guides Drawer (keeps Today clean & focused) */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+        <button
+          type="button"
+          aria-expanded={guidesOpen}
+          onClick={() => setGuidesOpen((v) => !v)}
+          className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left"
+        >
+          <div className="flex items-start gap-3">
+            <BookOpen className="mt-0.5 h-5 w-5 text-violet-600 dark:text-violet-400 shrink-0" />
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
+                Training &amp; Food Guides
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Smoothies, quick meals, gym kit tips and steady walking guides.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+            {guidesOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </span>
+        </button>
+
+        {guidesOpen && (
+          <div className="mt-4 space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                {articles.map((art) => (
+                  <button
+                    key={art.category}
+                    type="button"
+                    onClick={() => setActiveCategory(art.category)}
+                    className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                      activeCategory === art.category
+                        ? 'bg-slate-900 text-white dark:bg-blue-600'
+                        : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    {art.categoryLabel}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
-                role="tab"
-                aria-selected={drawerTab === 'coaches'}
-                onClick={() => setDrawerTab('coaches')}
-                className={`min-h-[44px] rounded-xl px-4 text-xs font-semibold transition-colors ${
-                  drawerTab === 'coaches'
-                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
+                disabled={refreshingArticle}
+                onClick={handleRefreshJournal}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:border-blue-400 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200"
               >
-                Coaches &amp; Q&amp;A Hub (4)
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === 'journal'}
-                onClick={() => setDrawerTab('journal')}
-                className={`min-h-[44px] rounded-xl px-4 text-xs font-semibold transition-colors ${
-                  drawerTab === 'journal'
-                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Weekly Coach Journal
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshingArticle ? 'animate-spin' : ''}`} />
+                <span>{refreshingArticle ? 'Refreshing…' : 'Fresh Edition'}</span>
               </button>
             </div>
 
-            {drawerTab === 'coaches' && (
-              <div className="mt-5">
-                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                  <p className="text-xs text-slate-500 sm:text-sm dark:text-slate-400">
-                    Evidence-based South African training, conditioning, mobility, and sports nutrition.
-                  </p>
-                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl bg-slate-100 p-1 dark:bg-slate-900">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCoachId('hub')}
-                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                        selectedCoachId === 'hub'
-                          ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      Main Hub
-                    </button>
-                    {COACH_AGENTS.map((coach) => (
-                      <button
-                        key={coach.id}
-                        type="button"
-                        onClick={() => setSelectedCoachId(coach.id)}
-                        className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                          selectedCoachId === coach.id
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                        }`}
-                      >
-                        {coach.name.replace('Coach ', '')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {COACH_AGENTS.map((coach) => {
-                    const active = selectedCoachId === coach.id;
-                    return (
-                      <button
-                        key={coach.id}
-                        type="button"
-                        onClick={() => setSelectedCoachId(coach.id)}
-                        className={`flex flex-col justify-between rounded-2xl border p-4 text-left transition-colors ${
-                          active
-                            ? 'border-blue-600 bg-blue-50/60 dark:border-blue-500 dark:bg-blue-950/30'
-                            : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/40 dark:hover:border-slate-700'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${coach.accentBg}`}
-                            >
-                              <UserCheck className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                                {coach.name}
-                              </p>
-                              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                                {coach.role}
-                              </p>
-                            </div>
-                          </div>
-                          <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                            {coach.specialty}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="mt-5 border-t border-slate-200 pt-5 dark:border-slate-800">
-                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                    {selectedCoach
-                      ? `${selectedCoach.name}: “${selectedCoach.greeting}”`
-                      : 'Main Q&A Hub: Ask about progressive overload, club classes, Johannesburg trails, or South African meals.'}
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(
-                      selectedCoach?.samplePrompts ?? [
-                        'Build a 4-day household training schedule around Virgin Active and Klipriviersberg.',
-                        'How should we pace Zone 2 walks and strength days for steady weekly progress?',
-                      ]
-                    ).map((sample) => (
-                      <button
-                        key={sample}
-                        type="button"
-                        onClick={() => {
-                          setQuestion(sample);
-                          askCoach(sample);
-                        }}
-                        className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500"
-                      >
-                        {sample}
-                      </button>
-                    ))}
-                  </div>
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      askCoach(question);
-                    }}
-                    className="mt-4 flex flex-col gap-2.5 sm:flex-row"
-                  >
-                    <label htmlFor="ai-coach-question" className="sr-only">
-                      Ask your Gymie Coach
-                    </label>
-                    <input
-                      id="ai-coach-question"
-                      type="text"
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      placeholder={`Ask ${selectedCoach ? selectedCoach.name : 'Gymie Coach Hub'} a question...`}
-                      className="flex-1 min-h-[46px] rounded-xl border border-slate-200 bg-white px-4 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    />
-                    <button
-                      type="submit"
-                      disabled={coachLoading}
-                      className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap shrink-0"
-                    >
-                      <Send className="h-4 w-4" />
-                      <span>{coachLoading ? 'Consulting...' : 'Ask Coach'}</span>
-                    </button>
-                  </form>
-
-                  {coachNotice && (
-                    <p role="status" className="mt-3 text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {coachNotice}
-                    </p>
-                  )}
-
-                  {coachError && (
-                    <p role="alert" className="mt-3 text-sm font-medium text-rose-600 dark:text-rose-400">
-                      {coachError}
-                    </p>
-                  )}
-
-                  {coachReply && (
-                    <div className="mt-4 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 sm:p-5 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-200">
-                      <p className="mb-1.5 text-xs font-semibold text-blue-700 dark:text-blue-400">
-                        {selectedCoach ? `${selectedCoach.name} · ${selectedCoach.role}` : 'Gymie Coach Hub'}
-                      </p>
-                      {coachReply}
-                    </div>
-                  )}
-                </div>
-              </div>
+            {journalError && (
+              <p role="alert" className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                {journalError}
+              </p>
             )}
 
-            {drawerTab === 'journal' && (
-              <div className="mt-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div
-                    className="flex gap-1.5 overflow-x-auto no-scrollbar rounded-2xl bg-slate-100 p-1.5 dark:bg-slate-900"
-                    role="tablist"
-                    aria-label="Journal categories"
-                  >
-                    {(
-                      [
-                        ['smoothies', 'Smoothie Lab'],
-                        ['recipes', 'SA Nutrition'],
-                        ['blood_types', 'Nutrition Evidence'],
-                        ['gear', 'SA Gym Gear'],
-                        ['walking', 'Walking & Hiking'],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        role="tab"
-                        aria-selected={activeCategory === key}
-                        onClick={() => setActiveCategory(key)}
-                        className={`min-h-[44px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                          activeCategory === key
-                            ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  {isSignedIn && <button
-                    type="button"
-                    onClick={handleRefreshJournal}
-                    disabled={refreshingArticle}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-60 whitespace-nowrap shrink-0"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>{refreshingArticle ? 'Writing Edition...' : 'Refresh with AI'}</span>
-                  </button>}
-                </div>
-
-                {journalError && (
-                  <p role="alert" className="mt-3 text-xs font-medium text-rose-600 dark:text-rose-400">
-                    {journalError}
-                  </p>
-                )}
-
-                <article className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-12">
-                  <div className="space-y-4 md:col-span-7 lg:col-span-8">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      <span>{currentArticle.categoryLabel}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>{currentArticle.weekLabel}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>{currentArticle.readTime}</span>
-                    </div>
-                    <h3 className="font-display text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
+            {currentArticle && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/75 p-4 space-y-3 dark:border-slate-800 dark:bg-slate-900/50">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                      {currentArticle.categoryLabel} · {currentArticle.readTime}
+                    </p>
+                    <h3 className="mt-1 font-display text-base font-bold text-slate-900 dark:text-white">
                       {currentArticle.title}
                     </h3>
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                      {currentArticle.summary}
-                    </p>
-                    <ul className="space-y-2.5 border-t border-slate-200 pt-4 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300">
-                      {currentArticle.highlights.map((item) => (
-                        <li key={item} className="leading-relaxed">
-                          • {item}
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="space-y-3 pt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-                      {currentArticle.body.map((para) => (
-                        <p key={para}>{para}</p>
-                      ))}
-                    </div>
                   </div>
-
-                  <div className="flex flex-col justify-between gap-4 md:col-span-5 lg:col-span-4">
-                    <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
-                      <img
-                        src={
-                          activeCategory === 'walking'
-                            ? BRAND_ASSETS.jhbTrails
-                            : activeCategory === 'gear'
-                              ? BRAND_ASSETS.virtualStudio
-                              : BRAND_ASSETS.smoothiesKitchen
-                        }
-                        alt={currentArticle.title}
-                        referrerPolicy="no-referrer"
-                        className="aspect-[4/3] w-full object-cover"
-                      />
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900/60">
-                      <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                        {profile.name}’s Daily Target · {nutritionGuide.title}
-                      </p>
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                        {nutritionGuide.foodFocus}
-                      </p>
-                      <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                        {nutritionGuide.evidenceNote}
-                      </p>
-                    </div>
-                  </div>
-                </article>
+                  <ReadAloudBar
+                    label="Listen to guide"
+                    text={`${currentArticle.title}. ${currentArticle.summary}. ${currentArticle.highlights.join('. ')}. ${currentArticle.body.join(' ')}`}
+                  />
+                </div>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {currentArticle.summary}
+                </p>
+                <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-200">
+                  {currentArticle.highlights.map((h, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" />
+                      <span>{h}</span>
+                    </li>
+                  ))}
+                </ul>
+                {currentArticle.body.map((p, i) => (
+                  <p key={i} className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    {p}
+                  </p>
+                ))}
               </div>
             )}
           </div>
         )}
       </section>
+
+      {/* Curated In-App YouTube Playlists (§13, §16, §24) */}
+      <YouTubePlaylistSection />
     </div>
   );
 };

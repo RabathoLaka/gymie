@@ -14,12 +14,16 @@ export const createPool = () => {
       user: process.env['SQL_USER'],
       password: process.env['SQL_PASSWORD'],
       database: process.env['SQL_DB_NAME'],
+      // Unix sockets (Cloud SQL proxy) and loopback use a local connection.
+      // Require a verified TLS certificate on other network connections.
+      ssl: !process.env.SQL_HOST || /^(?:\/|localhost$|127\.0\.0\.1$|::1$)/.test(process.env.SQL_HOST)
+        ? false : { rejectUnauthorized: true, ca: process.env.SQL_CA_CERT?.replace(/\\n/g, '\n') },
       max: 10,
       connectionTimeoutMillis: 15000,
     });
 
-    global._postgresPool.on('error', (err) => {
-      console.error('Unexpected error on idle SQL pool client:', err);
+    global._postgresPool.on('error', () => {
+      console.error('The database connection closed unexpectedly.');
     });
   }
   return global._postgresPool;

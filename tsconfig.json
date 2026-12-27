@@ -6,7 +6,8 @@
     "module": "ESNext",
     "types": [
       "vite/client",
-      "node"
+      "node",
+      "google.maps"
     ],
     "lib": [
       "ES2022",

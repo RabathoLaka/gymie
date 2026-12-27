@@ -1,4 +1,8 @@
 import type { ExerciseItem } from '../types/gymie';
+import {
+  buildDefaultEquipmentSetup,
+  EXERCISE_DATASET_GUIDES,
+} from '../data/exerciseDatasetGuides';
 
 export interface FormFocusCue {
   id: string;
@@ -8,9 +12,14 @@ export interface FormFocusCue {
 }
 
 export interface ExerciseFormGuide {
+  datasetRefId?: string;
   primaryMuscles: string;
   secondaryMuscles: string;
+  overview: string;
+  machineSetup: string[];
   howToSteps: string[];
+  breathingCue: string;
+  noviceTip: string;
   commonMistakes: string[];
   focusCues: FormFocusCue[];
 }
@@ -47,28 +56,30 @@ export function cycleRestPreset(currentSeconds: number): number {
 
 const MOTION_FORM_GUIDES: Record<
   ExerciseItem['motionType'],
-  Pick<ExerciseFormGuide, 'primaryMuscles' | 'secondaryMuscles' | 'focusCues'>
+  Pick<ExerciseFormGuide, 'primaryMuscles' | 'secondaryMuscles' | 'focusCues' | 'breathingCue' | 'noviceTip'>
 > = {
   press: {
-    primaryMuscles: 'Chest / Delts',
+    primaryMuscles: 'Chest / Shoulders',
     secondaryMuscles: 'Triceps, Core',
+    breathingCue: 'Inhale under control as you lower the weight; exhale smoothly as you press up.',
+    noviceTip: 'Start light enough to control a smooth 2-second lowering phase without bouncing.',
     focusCues: [
       {
         id: 'elbows',
         label: 'Elbows',
         goodForm: 'Angle elbows roughly 35–45° from your torso on the descent to protect the front shoulder.',
-        commonMistake: 'Flaring elbows straight out to 90° puts unnecessary shear on the shoulder capsule.',
+        commonMistake: 'Flaring elbows straight out to 90° puts unnecessary strain on the shoulder joint.',
       },
       {
         id: 'wrists',
         label: 'Wrists',
-        goodForm: 'Stack knuckles directly over forearms so force travels straight into the bar or bells.',
+        goodForm: 'Stack knuckles directly over forearms so force travels straight into the bar or dumbbells.',
         commonMistake: 'Letting wrists bend far backward leaks pressing power and irritates the joint.',
       },
       {
         id: 'shoulders',
         label: 'Shoulders',
-        goodForm: 'Set shoulder blades down and gently pinched together before unracking or initiating.',
+        goodForm: 'Set shoulder blades down and gently pinched together before unracking or starting.',
         commonMistake: 'Shrugging shoulders toward your ears shifts load off the target muscles.',
       },
       {
@@ -81,13 +92,15 @@ const MOTION_FORM_GUIDES: Record<
   },
   squat: {
     primaryMuscles: 'Quads & Glutes',
-    secondaryMuscles: 'Adductors, Core',
+    secondaryMuscles: 'Inner Thighs, Core',
+    breathingCue: 'Inhale and brace your stomach at the top; exhale as you drive back up.',
+    noviceTip: 'Keep your whole foot flat on the floor — start light until depth feels balanced and steady.',
     focusCues: [
       {
         id: 'knees',
         label: 'Knees',
         goodForm: 'Track knees smoothly in line with your middle toes throughout the descent and drive.',
-        commonMistake: 'Allowing knees to cave inward (valgus) as you stand up from the bottom.',
+        commonMistake: 'Allowing knees to cave inward as you stand up from the bottom.',
       },
       {
         id: 'hips',
@@ -98,20 +111,22 @@ const MOTION_FORM_GUIDES: Record<
       {
         id: 'feet',
         label: 'Feet',
-        goodForm: 'Grip the floor evenly across big toe, little toe, and heel (tripod foot pressure).',
+        goodForm: 'Press evenly across big toe, little toe, and heel for solid balance.',
         commonMistake: 'Heels peeling off the floor or rolling onto the inner edge of the shoe.',
       },
       {
         id: 'bracing',
         label: 'Bracing',
-        goodForm: 'Take a 360° breath into your midsection before descending and stay tight out of the hole.',
+        goodForm: 'Take a full breath into your midsection before descending and stay steady out of the bottom.',
         commonMistake: 'Losing trunk tension at the bottom and rounding the lower back.',
       },
     ],
   },
   hinge: {
     primaryMuscles: 'Hamstrings & Glutes',
-    secondaryMuscles: 'Spinal Erectors, Grip',
+    secondaryMuscles: 'Lower Back, Grip',
+    breathingCue: 'Inhale and brace before hinging back; exhale steadily as you drive your hips forward.',
+    noviceTip: 'Keep your spine long and neutral — stop lowering as soon as your hips stop travelling backward.',
     focusCues: [
       {
         id: 'hips',
@@ -122,19 +137,19 @@ const MOTION_FORM_GUIDES: Record<
       {
         id: 'spine',
         label: 'Back',
-        goodForm: 'Keep ribcage stacked over pelvis with a long, neutral spine from start to lockout.',
-        commonMistake: 'Rounding the lower back off the floor or hyperextending backward at the top.',
+        goodForm: 'Keep ribcage stacked over pelvis with a long, neutral spine from start to finish.',
+        commonMistake: 'Rounding the lower back off the floor or leaning far backward at the top.',
       },
       {
         id: 'path',
-        label: 'Bar Path',
-        goodForm: 'Keep the load skimming close along thighs and shins for clean leverage.',
-        commonMistake: 'Letting the weight drift forward away from your centre of gravity.',
+        label: 'Path',
+        goodForm: 'Keep the weight skimming close along your thighs and shins for clean leverage.',
+        commonMistake: 'Letting the weight drift forward away from your centre of balance.',
       },
       {
         id: 'lockout',
-        label: 'Lockout',
-        goodForm: 'Finish tall by squeezing glutes firmly at the top without leaning back.',
+        label: 'Finish',
+        goodForm: 'Stand tall by squeezing glutes firmly at the top without leaning backward.',
         commonMistake: 'Jerking the shoulders behind the hips at lockout.',
       },
     ],
@@ -142,11 +157,13 @@ const MOTION_FORM_GUIDES: Record<
   pull: {
     primaryMuscles: 'Lats & Upper Back',
     secondaryMuscles: 'Biceps, Rear Delts',
+    breathingCue: 'Exhale as you pull the weight toward you; inhale slowly as your arms extend back.',
+    noviceTip: 'Lead with your elbows rather than your hands so your back muscles do the work instead of just your forearms.',
     focusCues: [
       {
         id: 'shoulders',
-        label: 'Scapulae',
-        goodForm: 'Initiate by depressing and retracting shoulder blades slightly before bending elbows.',
+        label: 'Shoulders',
+        goodForm: 'Start by gently drawing shoulder blades down and back before bending your elbows.',
         commonMistake: 'Pulling only with biceps while shoulders stay hunched forward.',
       },
       {
@@ -159,24 +176,26 @@ const MOTION_FORM_GUIDES: Record<
         id: 'torso',
         label: 'Torso',
         goodForm: 'Keep ribs down and torso steady so the back does the work.',
-        commonMistake: 'Using heavy body English or jerking backward to finish reps.',
+        commonMistake: 'Swinging or jerking backward to heave heavier weight.',
       },
       {
         id: 'stretch',
         label: 'Stretch',
-        goodForm: 'Lower slowly into a controlled full reach at the bottom of every rep.',
-        commonMistake: 'Cutting the bottom range short and rushing half-reps.',
+        goodForm: 'Lower slowly into a controlled full reach at the start of every rep.',
+        commonMistake: 'Cutting the range short and rushing half-reps.',
       },
     ],
   },
   core: {
     primaryMuscles: 'Deep Core & Abs',
     secondaryMuscles: 'Hip Flexors, Shoulders',
+    breathingCue: 'Take steady, controlled breaths throughout — avoid holding your breath.',
+    noviceTip: 'Prioritise crisp trunk tension over high reps; stop a set as soon as your lower back begins to sag.',
     focusCues: [
       {
         id: 'pelvis',
         label: 'Pelvis',
-        goodForm: 'Tuck pelvis slightly under and squeeze glutes to lock ribs and hips together.',
+        goodForm: 'Tuck pelvis slightly under and squeeze glutes to keep ribs and hips stacked together.',
         commonMistake: 'Letting the lower back sag or arch downward as fatigue sets in.',
       },
       {
@@ -188,7 +207,7 @@ const MOTION_FORM_GUIDES: Record<
       {
         id: 'shoulders',
         label: 'Shoulders',
-        goodForm: 'Push gently through the floor or grip cleanly to keep upper back active.',
+        goodForm: 'Push gently through the floor or hold steady to keep your upper back active.',
         commonMistake: 'Collapsing between the shoulder blades.',
       },
     ],
@@ -196,6 +215,8 @@ const MOTION_FORM_GUIDES: Record<
   cardio: {
     primaryMuscles: 'Conditioning Engine',
     secondaryMuscles: 'Full Body Power',
+    breathingCue: 'Match a smooth, repeatable inhale/exhale rhythm to your pace from the first round.',
+    noviceTip: 'Open round one at roughly 75–80% effort so your form stays sharp all the way to the final interval.',
     focusCues: [
       {
         id: 'pacing',
@@ -212,14 +233,16 @@ const MOTION_FORM_GUIDES: Record<
       {
         id: 'breathing',
         label: 'Breathing',
-        goodForm: 'Anchor a rhythmic inhale/exhale cadence — crucial at Johannesburg’s 1,753 m altitude.',
-        commonMistake: 'Shallow erratic breathing during Highveld conditioning intervals.',
+        goodForm: 'Anchor a rhythmic inhale/exhale cadence and recover with slow deep breaths between intervals.',
+        commonMistake: 'Shallow erratic breathing during conditioning intervals.',
       },
     ],
   },
   mobility: {
     primaryMuscles: 'Joint Mobility',
     secondaryMuscles: 'Postural Control',
+    breathingCue: 'Take slow 4-second exhales at the end of each stretch to help tight muscles relax.',
+    noviceTip: 'Aim for a mild, comfortable stretch — never force through sharp pinching or joint pain.',
     focusCues: [
       {
         id: 'range',
@@ -245,7 +268,24 @@ const MOTION_FORM_GUIDES: Record<
 
 export function getExerciseFormGuide(exercise: ExerciseItem): ExerciseFormGuide {
   const base = MOTION_FORM_GUIDES[exercise.motionType] ?? MOTION_FORM_GUIDES.press;
+  const dataset = EXERCISE_DATASET_GUIDES[exercise.id];
   const parts = exercise.muscleGroup.split(/&|,/).map((s) => s.trim()).filter(Boolean);
+
+  if (dataset) {
+    return {
+      datasetRefId: dataset.datasetRefId,
+      primaryMuscles: dataset.targetMuscle,
+      secondaryMuscles: dataset.secondaryMuscles.join(', '),
+      overview: dataset.overview,
+      machineSetup: dataset.machineSetup,
+      howToSteps: dataset.howToSteps,
+      breathingCue: dataset.breathingCue,
+      noviceTip: dataset.noviceTip,
+      commonMistakes: dataset.commonMistakes,
+      focusCues: base.focusCues,
+    };
+  }
+
   const primary = parts[0] || base.primaryMuscles;
   const secondary = parts.slice(1).join(', ') || base.secondaryMuscles;
 
@@ -258,7 +298,11 @@ export function getExerciseFormGuide(exercise: ExerciseItem): ExerciseFormGuide 
   return {
     primaryMuscles: primary,
     secondaryMuscles: secondary,
+    overview: `Targets ${primary.toLowerCase()} using ${exercise.equipment.toLowerCase()} — move smoothly through a controlled range.`,
+    machineSetup: buildDefaultEquipmentSetup(exercise.equipment, exercise.motionType),
     howToSteps,
+    breathingCue: base.breathingCue,
+    noviceTip: base.noviceTip,
     commonMistakes,
     focusCues: base.focusCues,
   };

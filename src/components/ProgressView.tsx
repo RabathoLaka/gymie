@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Activity,
   Award,
@@ -8,112 +9,195 @@ import {
   Cloud,
   CloudUpload,
   Compass,
+  Copy,
   Download,
+  ExternalLink,
   Flame,
   Heart,
   ImagePlus,
   LogIn,
   LogOut,
   Moon,
+  Plus,
   RefreshCw,
+  Scale,
   Share2,
   ShieldCheck,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   Sun,
+  Trash2,
   TrendingUp,
   Trophy,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { BRAND_ASSETS, EXERCISES_CATALOG } from '../data/gymieData';
 import type {
+  BodyMetricEntry,
+  ChallengeItem,
   CommunityPhoto,
+  DailyStepEntry,
+  EquipmentSetup,
   ExerciseItem,
+  ExperienceLevel,
+  GoalPresetId,
   HouseholdProfile,
+  HydrationLogEntry,
+  LoggedMeal,
   LoggedWorkout,
+  PersonalGoalItem,
   ProfileKey,
+  RecoveryLogEntry,
+  TabId,
   ThemeMode,
 } from '../types/gymie';
+import type { TrailActivityRecord } from '../types/trails';
 import {
   buildIcsReminder,
   getDuoLeaderboardScore,
   parseHealthCsv,
 } from '../utils/fitnessMath';
 import {
+  buildChatGptPrompt,
+  EQUIPMENT_OPTIONS,
+  EXPERIENCE_OPTIONS,
+  GOAL_PRESETS,
+  MAX_GROUP_MEMBERS,
+  RECOMMENDED_APP_SYNCS,
+} from '../utils/groupOnboarding';
+import { CARD_BOUNDS_SPRING, TACTILE_SPRING } from '../utils/screenTransitions';
+import { AnimatedNumber } from './MotionPrimitives';
+import {
   computeMuscleGroupSplit,
   extractTrackedStrengthExercises,
   filterWorkoutsByRange,
   type AnalyticsRange,
 } from '../utils/tenaxAnalytics';
-import { formatShortTimestamp } from '../utils/workoutSession';
+import { formatShortTimestamp, getLocalIsoDate, type ExercisePerformanceRecord } from '../utils/workoutSession';
+import type { CoachingMemoryItem } from '../utils/coachingTeam';
+import { GoalsAndChallengesPanel } from './GoalsAndChallengesPanel';
 import { PWAInstallButton } from './PWAInstallButton';
+import { UnifiedHealthReportPanel } from './UnifiedHealthReportPanel';
 
 interface ProgressViewProps {
-  profiles: Record<ProfileKey, HouseholdProfile>;
+  profiles: Record<string, HouseholdProfile>;
+  memberKeys: ProfileKey[];
   activeProfileKey: ProfileKey;
   onSelectProfile: (key: ProfileKey) => void;
+  onAddMember: (name: string) => ProfileKey | null;
+  onRemoveMember: (key: ProfileKey) => void;
   onUpdateProfile: (
     key: ProfileKey,
     patch: Partial<
       Pick<
         HouseholdProfile,
-        'name' | 'goal' | 'targetCalories' | 'targetProtein' | 'targetCarbs' | 'targetFats' | 'clubBranch' | 'clubMemberId'
+        | 'name'
+        | 'goal'
+        | 'targetCalories'
+        | 'targetProtein'
+        | 'targetCarbs'
+        | 'targetFats'
+        | 'clubBranch'
+        | 'experienceLevel'
+        | 'equipment'
+        | 'weeklyDaysTarget'
+        | 'bodyWeightKg'
+        | 'sexOption'
       >
     >,
   ) => void;
+  onRebuildTailoredPlan: (key: ProfileKey, goalId: GoalPresetId, experience: ExperienceLevel, equipment: EquipmentSetup) => void;
+  onOpenFirstRunSetup: () => void;
+  bodyMetrics: BodyMetricEntry[];
+  onLogBodyMetric: (entry: Omit<BodyMetricEntry, 'id'>) => void;
+  onDeleteBodyMetric: (id: string) => void;
   communityPhotos: CommunityPhoto[];
   onAddPhoto: (photo: Omit<CommunityPhoto, 'id' | 'likes' | 'createdAt'>) => void;
   onLikePhoto: (photoId: string) => void;
   workouts: LoggedWorkout[];
   exercises?: ExerciseItem[];
+  exerciseHistory?: Record<string, ExercisePerformanceRecord>;
+  memories?: CoachingMemoryItem[];
+  todayCalories?: number;
+  todayProtein?: number;
+  regionHint?: string;
   onImportWorkouts: (rows: Omit<LoggedWorkout, 'id'>[]) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
-  cloudSyncConfigured: boolean;
   cloudUser: { email: string; displayName: string } | null;
   householdAccess: {
     mode: 'shared_household' | 'partner_account' | 'local_only';
     allowedProfileKeys: ProfileKey[];
   };
-  cloudSyncing: boolean;
-  cloudError: string | null;
-  pendingSyncCount: number;
-  onSignInGoogle: () => void;
-  onSignOutGoogle: () => void;
-  onRetrySync: () => void;
-  onUploadLocalLogsToCloud?: () => Promise<number>;
-  uploadingLocalLogs?: boolean;
   onReplaySplash: () => void;
+  onOpenPartnerNudge?: () => void;
   canWriteProfile: boolean;
+  meals?: LoggedMeal[];
+  trailActivities?: TrailActivityRecord[];
+  hydrationLogs?: HydrationLogEntry[];
+  recoveryLogs?: RecoveryLogEntry[];
+  dailySteps?: DailyStepEntry[];
+  personalGoals?: PersonalGoalItem[];
+  challenges?: ChallengeItem[];
+  onLogRecovery?: (entry: Omit<RecoveryLogEntry, 'id'>) => void;
+  onAddGoal?: (goal: Omit<PersonalGoalItem, 'id' | 'createdAtIso'>) => void;
+  onDeleteGoal?: (goalId: string) => void;
+  onCreateChallenge?: (challenge: Omit<ChallengeItem, 'id'>) => void;
+  onToggleJoinChallenge?: (challengeId: string, profileKey: ProfileKey) => void;
+  onToggleChallengeSharing?: (challengeId: string) => void;
+  onNavigateTab?: (tab: TabId, recordId?:string) => void;
+  onApplyRecommendation?: (exerciseId: string, suggestedWeightKg: number) => void;
 }
 
 export const ProgressView: React.FC<ProgressViewProps> = ({
   profiles,
+  memberKeys,
   activeProfileKey,
   onSelectProfile,
+  onAddMember,
+  onRemoveMember,
   onUpdateProfile,
+  onRebuildTailoredPlan,
+  onOpenFirstRunSetup,
+  bodyMetrics,
+  onLogBodyMetric,
+  onDeleteBodyMetric,
   communityPhotos,
   onAddPhoto,
   onLikePhoto,
   workouts,
   exercises = EXERCISES_CATALOG,
+  exerciseHistory = {},
+  memories = [],
+  todayCalories = 0,
+  todayProtein = 0,
+  regionHint,
   onImportWorkouts,
   theme,
   onToggleTheme,
-  cloudSyncConfigured,
   cloudUser,
   householdAccess,
-  cloudSyncing,
-  cloudError,
-  pendingSyncCount,
-  onSignInGoogle,
-  onSignOutGoogle,
-  onRetrySync,
-  onUploadLocalLogsToCloud,
-  uploadingLocalLogs = false,
   onReplaySplash,
+  onOpenPartnerNudge,
   canWriteProfile,
+  meals = [],
+  trailActivities = [],
+  hydrationLogs = [],
+  recoveryLogs = [],
+  dailySteps = [],
+  personalGoals = [],
+  challenges = [],
+  onLogRecovery,
+  onAddGoal,
+  onDeleteGoal,
+  onCreateChallenge,
+  onToggleJoinChallenge,
+  onToggleChallengeSharing,
+  onNavigateTab,
+  onApplyRecommendation,
 }) => {
   const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRange>('30d');
   const [selectedLiftId, setSelectedLiftId] = useState<string | null>(null);
@@ -124,49 +208,98 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
   const [wallFilter, setWallFilter] = useState<'all' | ProfileKey>('all');
   const [caption, setCaption] = useState('');
-  const [photoTag, setPhotoTag] = useState('Studio Strength');
+  const [photoTag, setPhotoTag] = useState('Strength');
   const [photoDataUrl, setPhotoDataUrl] = useState<string>(BRAND_ASSETS.communityWall);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [chatGptCopied, setChatGptCopied] = useState(false);
   const [posterUrl, setPosterUrl] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const activeProfile = profiles[activeProfileKey];
-  const partnerProfileKey: ProfileKey = activeProfileKey === 'male' ? 'female' : 'male';
-  const partnerProfile = profiles[partnerProfileKey];
-  const male = profiles.male;
-  const female = profiles.female;
+  const activeProfile = profiles[activeProfileKey] ?? profiles[memberKeys[0]];
+  const otherMemberKeys = useMemo(
+    () => memberKeys.filter((k) => k !== activeProfileKey),
+    [memberKeys, activeProfileKey],
+  );
+  const [nudgeTargetKey, setNudgeTargetKey] = useState<ProfileKey | null>(
+    otherMemberKeys[0] ?? null,
+  );
+  useEffect(() => {
+    if (!nudgeTargetKey || !otherMemberKeys.includes(nudgeTargetKey)) {
+      setNudgeTargetKey(otherMemberKeys[0] ?? null);
+    }
+  }, [otherMemberKeys, nudgeTargetKey]);
+  const nudgeTargetProfile = nudgeTargetKey ? profiles[nudgeTargetKey] : null;
 
-  // Profile & target editor state
+  // Group member addition
+  const [newMemberName, setNewMemberName] = useState('');
+  const [groupNotice, setGroupNotice] = useState<string | null>(null);
+
+  // Body weight / metrics tracker state
+  const [metricWeight, setMetricWeight] = useState(
+    activeProfile?.bodyWeightKg ? String(activeProfile.bodyWeightKg) : '',
+  );
+  const [metricBodyFat, setMetricBodyFat] = useState('');
+  const [metricNote, setMetricNote] = useState('');
+  const [metricSaved, setMetricSaved] = useState(false);
+
+  // Profile & target editor state (no Club Member Number)
   const [editName, setEditName] = useState(activeProfile.name);
   const [editGoal, setEditGoal] = useState(activeProfile.goal);
+  const [editExperience, setEditExperience] = useState<ExperienceLevel>(
+    activeProfile.experienceLevel ?? 'intermediate',
+  );
+  const [editEquipment, setEditEquipment] = useState<EquipmentSetup>(
+    activeProfile.equipment ?? 'full_gym',
+  );
   const [editCalories, setEditCalories] = useState(String(activeProfile.targetCalories));
   const [editProtein, setEditProtein] = useState(String(activeProfile.targetProtein));
-  const [editClubBranch, setEditClubBranch] = useState(activeProfile.clubBranch);
-  const [editClubId, setEditClubId] = useState(activeProfile.clubMemberId);
+  const [editLocation, setEditLocation] = useState(activeProfile.clubBranch);
   const [profileSaved, setProfileSaved] = useState(false);
 
   useEffect(() => {
     setEditName(activeProfile.name);
     setEditGoal(activeProfile.goal);
+    setEditExperience(activeProfile.experienceLevel ?? 'intermediate');
+    setEditEquipment(activeProfile.equipment ?? 'full_gym');
     setEditCalories(String(activeProfile.targetCalories));
     setEditProtein(String(activeProfile.targetProtein));
-    setEditClubBranch(activeProfile.clubBranch);
-    setEditClubId(activeProfile.clubMemberId);
+    setEditLocation(activeProfile.clubBranch);
+    setMetricWeight(activeProfile.bodyWeightKg ? String(activeProfile.bodyWeightKg) : '');
     setProfileSaved(false);
-  }, [activeProfileKey, activeProfile.name, activeProfile.goal, activeProfile.targetCalories, activeProfile.targetProtein, activeProfile.clubBranch, activeProfile.clubMemberId]);
+  }, [
+    activeProfileKey,
+    activeProfile.name,
+    activeProfile.goal,
+    activeProfile.experienceLevel,
+    activeProfile.equipment,
+    activeProfile.targetCalories,
+    activeProfile.targetProtein,
+    activeProfile.clubBranch,
+    activeProfile.bodyWeightKg,
+  ]);
 
-  const maleScore = getDuoLeaderboardScore({ ...male, profileKey: 'male' });
-  const femaleScore = getDuoLeaderboardScore({ ...female, profileKey: 'female' });
-  const hasAnyScore = maleScore > 0 || femaleScore > 0;
-  const leaderKey: ProfileKey | null = !hasAnyScore
-    ? null
-    : maleScore === femaleScore
-      ? null
-      : femaleScore > maleScore
-        ? 'female'
-        : 'male';
+  const rankedMembers = useMemo(() => {
+    const entries = memberKeys
+      .map((key) => {
+        const data = profiles[key];
+        if (!data) return null;
+        return { key, data, score: getDuoLeaderboardScore({ ...data, profileKey: key }) };
+      })
+      .filter((x): x is { key: ProfileKey; data: HouseholdProfile; score: number } => Boolean(x));
+    return entries.sort((a, b) => b.score - a.score);
+  }, [memberKeys, profiles]);
+
+  const hasAnyScore = rankedMembers.some((m) => m.score > 0);
+  const leaderKey: ProfileKey | null =
+    hasAnyScore &&
+    rankedMembers.length >= 2 &&
+    rankedMembers[0].score > rankedMembers[1].score
+      ? rankedMembers[0].key
+      : hasAnyScore && rankedMembers.length === 1
+        ? rankedMembers[0].key
+        : null;
 
   const filteredPhotos = communityPhotos.filter(
     (p) => wallFilter === 'all' || p.profileKey === wallFilter,
@@ -211,6 +344,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     );
   }, [trackedStrength, selectedLiftId]);
 
+  const profileBodyMetrics = useMemo(
+    () =>
+      bodyMetrics
+        .filter((m) => m.profileKey === activeProfileKey)
+        .sort((a, b) => a.loggedDate.localeCompare(b.loggedDate)),
+    [bodyMetrics, activeProfileKey],
+  );
+
   useEffect(() => {
     if (!recapOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -220,35 +361,38 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [recapOpen]);
 
-  const sendPartnerNudge = (kind: 'highfive' | 'pr' | 'gym' | 'trail') => {
-    if (!canWriteProfile) return;
+  const sendMemberNudge = (kind: 'highfive' | 'pr' | 'gym' | 'trail') => {
+    if (!canWriteProfile || !nudgeTargetProfile) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(kind === 'pr' ? [35, 45, 60] : 35);
+    }
     const presets: Record<
       typeof kind,
       { caption: string; tag: string; image: string; confirm: string }
     > = {
       highfive: {
-        caption: `High five to ${partnerProfile.name} — crushing the week together!`,
-        tag: 'Duo Milestone',
+        caption: `High five to ${nudgeTargetProfile.name} — great consistency this week!`,
+        tag: 'Group Milestone',
         image: BRAND_ASSETS.communityWall,
-        confirm: `Sent a High Five to ${partnerProfile.name} on the Household Wall.`,
+        confirm: `Sent a High Five to ${nudgeTargetProfile.name} on the Group Wall.`,
       },
       pr: {
-        caption: `Let’s celebrate a training milestone together, ${partnerProfile.name}!`,
-        tag: 'Studio Strength',
+        caption: `New personal best logged by ${activeProfile.name} — your turn ${nudgeTargetProfile.name}!`,
+        tag: 'Strength',
         image: BRAND_ASSETS.virtualStudio,
-        confirm: `Shared a New PR celebration with ${partnerProfile.name}.`,
+        confirm: `Shared a New PR cheer with ${nudgeTargetProfile.name}.`,
       },
       gym: {
-        caption: `Nudge for ${partnerProfile.name}: bags packed for ${activeProfile.clubBranch}?`,
-        tag: 'Duo Milestone',
+        caption: `Nudge for ${nudgeTargetProfile.name}: bags packed for today’s session?`,
+        tag: 'Group Milestone',
         image: BRAND_ASSETS.virtualStudio,
-        confirm: `Posted a Gym Time nudge for ${partnerProfile.name}.`,
+        confirm: `Posted a Gym Time nudge for ${nudgeTargetProfile.name}.`,
       },
       trail: {
-        caption: `Trail check-in for ${partnerProfile.name} — Johannesburg ridge walk or run this week?`,
-        tag: 'JHB Trails',
+        caption: `Outdoor check-in for ${nudgeTargetProfile.name} — walk or run this week?`,
+        tag: 'Outdoor',
         image: BRAND_ASSETS.jhbTrails,
-        confirm: `Posted a Trail Check-In for ${partnerProfile.name}.`,
+        confirm: `Posted an Outdoor Check-In for ${nudgeTargetProfile.name}.`,
       },
     };
     const chosen = presets[kind];
@@ -259,8 +403,73 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       imageData: chosen.image,
       tag: chosen.tag,
     });
-    setNudgeSentNotice(cloudUser ? 'Saved on the household wall. Check sync status below.' : 'Saved on this device’s wall. Sign in on a connected household server to share.');
+    setNudgeSentNotice(chosen.confirm);
     window.setTimeout(() => setNudgeSentNotice(null), 3200);
+  };
+
+  const handleLogBodyMetricSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canWriteProfile) return;
+    const w = Number(metricWeight);
+    if (!Number.isFinite(w) || w < 30 || w > 250) return;
+    const bf = metricBodyFat.trim() ? Number(metricBodyFat) : undefined;
+    onLogBodyMetric({
+      profileKey: activeProfileKey,
+      weightKg: Number(w.toFixed(1)),
+      bodyFatPct: bf && Number.isFinite(bf) && bf >= 4 && bf <= 60 ? Number(bf.toFixed(1)) : undefined,
+      loggedDate: getLocalIsoDate(),
+      note: metricNote.trim().slice(0, 80) || undefined,
+    });
+    onUpdateProfile(activeProfileKey, { bodyWeightKg: Number(w.toFixed(1)) });
+    setMetricNote('');
+    setMetricBodyFat('');
+    setMetricSaved(true);
+    window.setTimeout(() => setMetricSaved(false), 2400);
+  };
+
+  const handleAddGroupMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newMemberName.trim();
+    if (!clean) return;
+    const createdKey = onAddMember(clean);
+    if (!createdKey) {
+      setGroupNotice(`Group is full (maximum ${MAX_GROUP_MEMBERS} people).`);
+      return;
+    }
+    setNewMemberName('');
+    setGroupNotice(`Added ${clean} to your training group.`);
+    onSelectProfile(createdKey);
+    window.setTimeout(() => setGroupNotice(null), 3000);
+  };
+
+  const handleCopyForChatGpt = async () => {
+    const prompt = buildChatGptPrompt({
+      profile: activeProfile,
+      workouts,
+      exerciseHistory,
+      memories,
+      todayCalories,
+      todayProtein,
+      regionHint,
+    });
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(prompt);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = prompt;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setChatGptCopied(true);
+      window.setTimeout(() => setChatGptCopied(false), 4500);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   const downloadRecapStoryPng = (themeIndex: number) => {
@@ -359,7 +568,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
     ctx.fillStyle = fgMuted;
     ctx.font = '500 18px "DM Sans", sans-serif';
-    ctx.fillText('Gymie Johannesburg · Private Household Edition', 52, 912);
+    ctx.fillText('Gymie · Private Training Group', 52, 912);
 
     const a = document.createElement('a');
     a.href = canvas.toDataURL('image/png');
@@ -370,37 +579,25 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   const handlePhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 20_000_000) {
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
       setPhotoError('Please choose a standard JPEG, PNG, or WebP photo.');
       return;
     }
-    const url = URL.createObjectURL(file);
-    const photo = new Image();
-    photo.onerror = () => { URL.revokeObjectURL(url); setPhotoError('Could not open this photo.'); };
-    photo.onload = () => {
-      try {
-        const scale = Math.min(1, 900 / Math.max(photo.naturalWidth, photo.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error();
-        context.drawImage(photo, 0, 0, canvas.width, canvas.height);
-        const image = canvas.toDataURL('image/jpeg', 0.75);
-        if (image.length > 800000 || image.length < 200) throw new Error();
-        setPhotoDataUrl(image);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPhotoDataUrl(reader.result);
         setPhotoError(null);
-      } catch { setPhotoError('Choose a smaller photo.'); }
-      finally { URL.revokeObjectURL(url); }
+      }
     };
-    photo.src = url;
+    reader.readAsDataURL(file);
   };
 
   const handlePublishPhoto = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canWriteProfile) return;
     if (!caption.trim()) {
-      setPhotoError('Add a short caption before posting to the Household Wall.');
+      setPhotoError('Add a short caption before posting to the Group Wall.');
       return;
     }
     setPhotoError(null);
@@ -420,10 +617,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     onUpdateProfile(activeProfileKey, {
       name: editName.trim() || activeProfile.name,
       goal: editGoal.trim() || activeProfile.goal,
+      experienceLevel: editExperience,
+      equipment: editEquipment,
       targetCalories: Math.max(1200, Math.min(6000, Math.round(Number(editCalories) || activeProfile.targetCalories))),
       targetProtein: Math.max(50, Math.min(350, Math.round(Number(editProtein) || activeProfile.targetProtein))),
-      clubBranch: editClubBranch.trim() || activeProfile.clubBranch,
-      clubMemberId: editClubId.trim(),
+      clubBranch: editLocation.trim() || activeProfile.clubBranch,
     });
     setProfileSaved(true);
     window.setTimeout(() => setProfileSaved(false), 2500);
@@ -443,7 +641,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         parsed.map((row) => ({
           profileKey: activeProfileKey,
           title: row.title,
-          category: 'Apple Health / Garmin CSV',
+          category: 'Apple Health / Watch CSV',
           durationMin: row.durationMin,
           caloriesBurned: row.caloriesBurned,
           totalVolumeKg: 0,
@@ -463,8 +661,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const ics = buildIcsReminder({
-      title: `Gymie Training — ${activeProfile.name}`,
-      location: activeProfile.clubBranch,
+      title: `Gymie Workout — ${activeProfile.name}`,
+      location: activeProfile.clubBranch || 'My Gym',
       description: `${activeProfile.goal} · Streak: ${activeProfile.streakDays} days`,
       startIsoDate: tomorrow.toISOString().slice(0, 10),
       startHour: 6,
@@ -490,28 +688,37 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     canvas.height = 900;
 
     const grad = ctx.createLinearGradient(0, 0, 720, 900);
-    grad.addColorStop(0, '#090D16');
-    grad.addColorStop(0.55, '#131D3A');
-    grad.addColorStop(1, '#2B1654');
+    grad.addColorStop(0, '#1D4ED8');
+    grad.addColorStop(0.55, '#2563EB');
+    grad.addColorStop(1, '#1E3A8A');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 720, 900);
 
-    ctx.fillStyle = '#60A5FA';
-    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('GYMIE PERSONAL PERFORMANCE OS · JOHANNESBURG', 54, 88);
+    // Subtle concentric rings matching Monthly Wrapped card
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 2;
+    [140, 240, 340, 440].forEach((r) => {
+      ctx.beginPath();
+      ctx.arc(620, 140, r, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = '#DBEAFE';
+    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('GYMIE · WEEKLY TRAINING SUMMARY', 54, 88);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 54px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '800 54px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`${activeProfile.name}’s Week`, 54, 168);
 
-    ctx.fillStyle = '#CBD5E1';
+    ctx.fillStyle = '#EFF6FF';
     ctx.font = '500 24px "DM Sans", sans-serif';
     ctx.fillText(`${activeProfile.goal} · ${activeProfile.clubBranch}`, 54, 212);
 
     const cards = [
-      { label: 'Vitality Active Points', value: `${activeProfile.vitalityPoints} / ${activeProfile.vitalityGoal}` },
+      { label: 'Weekly Momentum', value: `${activeProfile.vitalityPoints} / ${activeProfile.vitalityGoal}` },
       { label: 'Weekly Workouts', value: `${activeProfile.weeklyWorkouts} sessions` },
-      { label: 'Outdoor JHB Distance', value: `${activeProfile.weeklyKm.toFixed(1)} km` },
+      { label: 'Outdoor Distance', value: `${activeProfile.weeklyKm.toFixed(1)} km` },
       { label: 'Active Streak', value: `${activeProfile.streakDays} days` },
     ];
 
@@ -521,43 +728,144 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       const x = 54 + col * 316;
       const y = 285 + row * 195;
 
-      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
       ctx.fillRect(x, y, 294, 168);
-      ctx.strokeStyle = 'rgba(148,163,184,0.25)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, 294, 168);
 
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '500 20px "DM Sans", sans-serif';
+      ctx.fillStyle = '#DBEAFE';
+      ctx.font = '600 20px "DM Sans", sans-serif';
       ctx.fillText(c.label, x + 24, y + 52);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 38px "JetBrains Mono", monospace';
+      ctx.font = '800 38px "JetBrains Mono", monospace';
       ctx.fillText(c.value, x + 24, y + 118);
     });
 
-    ctx.fillStyle = '#93C5FD';
-    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`Household Duo — ${male.name} ${maleScore} vs ${female.name} ${femaleScore}`, 54, 770);
+    const groupSummary = rankedMembers
+      .slice(0, 3)
+      .map((m) => `${m.data.name} ${m.score}`)
+      .join(' · ');
 
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '400 18px "DM Sans", sans-serif';
-    ctx.fillText('Private Household Edition · Metric & SA English', 54, 830);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Training Group — ${groupSummary}`, 54, 770);
+
+    ctx.fillStyle = '#DBEAFE';
+    ctx.font = '500 18px "DM Sans", sans-serif';
+    ctx.fillText('Gymie · Private Training & Food Tracker', 54, 830);
 
     setPosterUrl(canvas.toDataURL('image/png'));
   };
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* TENAX SCREEN 9: ANALYTICS OVERVIEW (Timeframe + Monthly Recap + Muscle Split Donut + Strength Curve) */}
+      {/* MONTHLY WRAPPED STORY CARD (Gymie Royal Blue + Concentric Rings + Partner Nudge) */}
+      <section className="tenax-rings-bg relative overflow-hidden rounded-[32px] border border-blue-500/40 bg-gradient-to-br from-[#1D4ED8] via-[#2563EB] to-[#1E3A8A] p-6 text-white shadow-lg shadow-blue-600/15 sm:p-8">
+        <div className="relative z-10 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono-num text-[11px] font-extrabold tracking-[0.2em] text-blue-100 uppercase">
+              {new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })} · Wrapped
+            </p>
+            <div className="mt-2 flex items-baseline gap-3">
+              <span className="font-display text-6xl font-black leading-none tracking-tighter text-white sm:text-7xl">
+                <AnimatedNumber value={rangeSummary.workoutsCount} />
+              </span>
+              <span className="font-display text-xl font-extrabold text-blue-100 sm:text-2xl">
+                {rangeSummary.workoutsCount === 1 ? 'workout' : 'workouts'}
+              </span>
+            </div>
+            <p className="mt-2 text-xs text-blue-100/90">
+              {activeProfile.name} ·{' '}
+              <span className="font-mono-num font-bold text-white">
+                <AnimatedNumber value={rangeSummary.totalMinutes / 60} decimals={1} suffix=" hrs" />
+              </span>{' '}
+              ·{' '}
+              <span className="font-mono-num font-bold text-white">
+                <AnimatedNumber value={rangeSummary.totalVolumeKg} formatLocale suffix=" kg" />
+              </span>{' '}
+              lifted · Streak{' '}
+              <span className="font-mono-num font-bold text-sky-200">
+                <AnimatedNumber value={activeProfile.streakDays} suffix="d" />
+              </span>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            <motion.button
+              type="button"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.96 }}
+              transition={TACTILE_SPRING}
+              onClick={() => setRecapOpen(true)}
+              className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-white px-5 text-xs font-black text-blue-700 shadow-sm hover:bg-blue-50"
+            >
+              <Share2 className="h-4 w-4" />
+              <span>Share Wrapped Card</span>
+            </motion.button>
+            {onOpenPartnerNudge && (
+              <motion.button
+                type="button"
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.96 }}
+                transition={TACTILE_SPRING}
+                onClick={onOpenPartnerNudge}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-full border border-white/25 bg-white/12 px-4 text-xs font-extrabold text-white hover:bg-white/20"
+              >
+                <Sparkles className="h-4 w-4 text-sky-200" />
+                <span>Send Partner Nudge</span>
+              </motion.button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* UNIFIED HEALTH, FITNESS & NUTRITION REPORT (§06, §08, §31, §40) */}
+      <UnifiedHealthReportPanel
+        profile={activeProfile}
+        workouts={workouts}
+        meals={meals}
+        trailActivities={trailActivities}
+        hydrationLogs={hydrationLogs}
+        recoveryLogs={recoveryLogs}
+        bodyMetrics={bodyMetrics}
+        dailySteps={dailySteps}
+        exerciseHistory={exerciseHistory}
+        onNavigateTab={onNavigateTab}
+        onApplyRecommendation={onApplyRecommendation}
+      />
+
+      {/* PLANNED RECOVERY REWARDS, MEASURABLE GOALS & SHARED CHALLENGES (§12, §15, §18) */}
+      <GoalsAndChallengesPanel
+        profiles={profiles}
+        memberKeys={memberKeys}
+        activeProfile={activeProfile}
+        workouts={workouts}
+        meals={meals}
+        trailActivities={trailActivities}
+        recoveryLogs={recoveryLogs}
+        dailySteps={dailySteps}
+        personalGoals={personalGoals}
+        challenges={challenges}
+        canWrite={canWriteProfile}
+        onLogRecovery={(entry) => onLogRecovery?.(entry)}
+        onAddGoal={(goal) => onAddGoal?.(goal)}
+        onDeleteGoal={(goalId) => onDeleteGoal?.(goalId)}
+        onCreateChallenge={(ch) => onCreateChallenge?.(ch)}
+        onToggleJoinChallenge={(id, pk) => onToggleJoinChallenge?.(id, pk)}
+        onToggleChallengeSharing={(id) => onToggleChallengeSharing?.(id)}
+      />
+
+      {/* ANALYTICS OVERVIEW (Timeframe + Muscle Split + Strength Curve) */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
-              Performance Analytics · {activeProfile.name}
+            <p className="text-xs font-bold text-blue-600 dark:text-blue-400">
+              Report &amp; Stats · {activeProfile.name}
             </p>
-            <h1 className="mt-1 font-display text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white">
-              Analytics &amp; Strength Progress
+            <h1 className="mt-1 font-display text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
+              Strength &amp; Consistency
             </h1>
           </div>
 
@@ -572,53 +880,42 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 ['90d', '3 months'],
                 ['all', 'All'],
               ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                role="tab"
-                aria-selected={analyticsRange === val}
-                onClick={() => setAnalyticsRange(val)}
-                className={`min-h-[42px] rounded-xl px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  analyticsRange === val
-                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([val, label]) => {
+              const isActive = analyticsRange === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setAnalyticsRange(val)}
+                  className={`relative min-h-[42px] rounded-xl px-3.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="progress-range-pill"
+                      transition={CARD_BOUNDS_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
-
-        {/* Monthly Recap Story Row (Tenax Screen 9 → Screen 3) */}
-        <button
-          type="button"
-          onClick={() => setRecapOpen(true)}
-          className="mt-5 flex w-full min-h-[60px] items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-gradient-to-r from-[#0B1020] via-[#131F3D] to-[#23144F] px-4 py-3.5 text-left text-white transition-all hover:border-blue-500"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-blue-300">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-white">Monthly Recap Story</p>
-              <p className="truncate text-xs text-slate-300">
-                {rangeSummary.workoutsCount > 0
-                  ? `${rangeSummary.workoutsCount} ${rangeSummary.workoutsCount === 1 ? "session" : "sessions"} · ${rangeSummary.totalMinutes} min · ${rangeSummary.totalVolumeKg.toLocaleString()} kg — tap to shuffle & save`
-                  : `Preview ${activeProfile.name}’s editorial recap card — updates automatically as you log sessions`}
-              </p>
-            </div>
-          </div>
-          <ChevronRight className="h-5 w-5 shrink-0 text-blue-300" />
-        </button>
 
         {/* 3 Crisp Summary Tiles */}
         <div className="mt-5 grid grid-cols-3 gap-3">
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Workouts</p>
             <p className="mt-1 font-mono-num text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
-              {rangeSummary.workoutsCount}
+              <AnimatedNumber value={rangeSummary.workoutsCount} />
             </p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
@@ -635,16 +932,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
         </div>
 
-        {/* Muscle Group Split Donut + Strength Curve Est. 1RM */}
+        {/* Muscle Group Split Donut + Strength Curve */}
         <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* MUSCLE GROUP SPLIT */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900/40 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400">
                 Muscle Group Split
               </p>
               <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
-                {muscleSplit.totalUnits} {muscleSplit.totalUnits === 1 ? 'set' : 'sets'}
+                {muscleSplit.totalUnits} sets
               </span>
             </div>
 
@@ -655,7 +951,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   No muscle volume recorded yet
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  Finish a workout in Train to populate your real muscle group breakdown.
+                  Finish a workout in Train to see your real muscle group breakdown.
                 </p>
               </div>
             ) : (
@@ -720,13 +1016,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             )}
           </div>
 
-          {/* STRENGTH CURVE · EST. 1RM */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900/40 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <TrendingUp className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 <p className="text-xs font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400">
-                  Strength Curve · Est. 1RM
+                  Strength Trend · Est. 1RM
                 </p>
               </div>
               {activeStrengthSeries && (
@@ -743,7 +1038,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   No weighted lifts tracked yet
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  Log weighted sets (kg × reps) to chart real Epley Est. 1RM strength curves.
+                  Log weighted sets (kg × reps) to chart your estimated max strength over time.
                 </p>
               </div>
             ) : (
@@ -765,7 +1060,6 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   ))}
                 </div>
 
-                {/* Pure-SVG Line & Area Chart */}
                 {(() => {
                   const pts = activeStrengthSeries.points;
                   const W = 420;
@@ -798,7 +1092,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         viewBox={`0 0 ${W} ${H}`}
                         className="h-32 w-full overflow-visible"
                         role="img"
-                        aria-label={`Estimated 1RM strength progression for ${activeStrengthSeries.exerciseName}`}
+                        aria-label={`Strength progression for ${activeStrengthSeries.exerciseName}`}
                       >
                         <defs>
                           <linearGradient id="gymieStrengthFill" x1="0" y1="0" x2="0" y2="1">
@@ -827,16 +1121,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           />
                         )}
                         {coords.map((c, i) => (
-                          <g key={`${c.isoDate}-${i}`}>
-                            <circle
-                              cx={c.x}
-                              cy={c.y}
-                              r="5"
-                              fill="#6D28D9"
-                              stroke="#FFFFFF"
-                              strokeWidth="2"
-                            />
-                          </g>
+                          <circle
+                            key={`${c.isoDate}-${i}`}
+                            cx={c.x}
+                            cy={c.y}
+                            r="5"
+                            fill="#6D28D9"
+                            stroke="#FFFFFF"
+                            strokeWidth="2"
+                          />
                         ))}
                       </svg>
                       <div className="mt-1 flex items-center justify-between text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
@@ -855,67 +1148,286 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
       </section>
 
-      {/* Household Profile Switcher, Duo Leaderboard & Partner Nudge Bar (Tenax Screen 4) */}
+      {/* BODY METRICS & WEIGHT TRACKER */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
+              Body Metrics · {activeProfile.name}
+            </p>
+            <h2 className="mt-1 font-display text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
+              Body Weight &amp; Trend
+            </h2>
+          </div>
+          {profileBodyMetrics.length > 0 && (
+            <div className="text-right">
+              <p className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white">
+                {profileBodyMetrics[profileBodyMetrics.length - 1].weightKg.toFixed(1)}{' '}
+                <span className="text-sm font-normal text-slate-500">kg</span>
+              </p>
+              {profileBodyMetrics.length >= 2 && (() => {
+                const delta =
+                  profileBodyMetrics[profileBodyMetrics.length - 1].weightKg -
+                  profileBodyMetrics[0].weightKg;
+                return (
+                  <p className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
+                    {delta >= 0 ? '+' : ''}
+                    {delta.toFixed(1)} kg since {profileBodyMetrics[0].loggedDate}
+                  </p>
+                );
+              })()}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <form
+            onSubmit={handleLogBodyMetricSubmit}
+            className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50 lg:col-span-5"
+          >
+            <div className="flex items-center gap-2">
+              <Scale className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <p className="text-xs font-bold text-slate-900 dark:text-white">Log a Weigh-In</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label htmlFor="metric-weight" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  Weight (kg)
+                </label>
+                <input
+                  id="metric-weight"
+                  type="number"
+                  step="0.1"
+                  min={30}
+                  max={250}
+                  required
+                  inputMode="decimal"
+                  disabled={!canWriteProfile}
+                  value={metricWeight}
+                  onChange={(e) => setMetricWeight(e.target.value)}
+                  placeholder="74.5"
+                  className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 font-mono-num text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="metric-bf" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  Body fat % (optional)
+                </label>
+                <input
+                  id="metric-bf"
+                  type="number"
+                  step="0.1"
+                  min={4}
+                  max={60}
+                  inputMode="decimal"
+                  disabled={!canWriteProfile}
+                  value={metricBodyFat}
+                  onChange={(e) => setMetricBodyFat(e.target.value)}
+                  placeholder="18.0"
+                  className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 font-mono-num text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="metric-note" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                Note (optional)
+              </label>
+              <input
+                id="metric-note"
+                type="text"
+                disabled={!canWriteProfile}
+                value={metricNote}
+                onChange={(e) => setMetricNote(e.target.value)}
+                placeholder="e.g. Morning weigh-in"
+                className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="submit"
+                disabled={!canWriteProfile}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Save Weigh-In</span>
+              </button>
+              {metricSaved && (
+                <span role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  Saved
+                </span>
+              )}
+            </div>
+          </form>
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/40 lg:col-span-7">
+            {profileBodyMetrics.length === 0 ? (
+              <div className="flex h-full min-h-[150px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white/70 px-4 py-6 text-center dark:border-slate-800 dark:bg-slate-950/40">
+                <Scale className="h-6 w-6 text-slate-400" />
+                <p className="mt-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  No weigh-ins logged yet
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Weekly weigh-ins help you adjust calories accurately without overreacting to one day’s scale reading.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {(() => {
+                  const pts = profileBodyMetrics.slice(-12);
+                  const W = 420;
+                  const H = 110;
+                  const padX = 20;
+                  const padY = 16;
+                  const vals = pts.map((p) => p.weightKg);
+                  const minV = Math.min(...vals);
+                  const maxV = Math.max(...vals);
+                  const span = Math.max(2, maxV - minV);
+                  const coords = pts.map((p, i) => ({
+                    x: pts.length === 1 ? W / 2 : padX + (i / (pts.length - 1)) * (W - padX * 2),
+                    y: H - padY - ((p.weightKg - minV) / span) * (H - padY * 2),
+                    ...p,
+                  }));
+                  const line = coords
+                    .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+                    .join(' ');
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                      <svg
+                        viewBox={`0 0 ${W} ${H}`}
+                        className="h-28 w-full overflow-visible"
+                        role="img"
+                        aria-label={`Body weight trend for ${activeProfile.name}`}
+                      >
+                        {coords.length > 1 && (
+                          <path
+                            d={line}
+                            fill="none"
+                            stroke="#0EA5E9"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
+                        {coords.map((c) => (
+                          <circle
+                            key={c.id}
+                            cx={c.x}
+                            cy={c.y}
+                            r="4.5"
+                            fill="#2563EB"
+                            stroke="#FFFFFF"
+                            strokeWidth="2"
+                          />
+                        ))}
+                      </svg>
+                    </div>
+                  );
+                })()}
+
+                <ul className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {[...profileBodyMetrics].reverse().slice(0, 4).map((entry) => (
+                    <li key={entry.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-mono-num font-bold text-slate-900 dark:text-white">
+                          {entry.weightKg.toFixed(1)} kg
+                        </span>
+                        {entry.bodyFatPct && (
+                          <span className="ml-2 font-mono-num text-slate-500 dark:text-slate-400">
+                            {entry.bodyFatPct}% BF
+                          </span>
+                        )}
+                        <span className="ml-2 text-slate-500 dark:text-slate-400">
+                          {entry.loggedDate}
+                          {entry.note ? ` · ${entry.note}` : ''}
+                        </span>
+                      </div>
+                      {canWriteProfile && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteBodyMetric(entry.id)}
+                          aria-label={`Delete weigh-in on ${entry.loggedDate}`}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* TRAINING GROUP LEADERBOARD (1–6 PEOPLE) & NUDGE BAR */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
-              Household Duo · Johannesburg South
+              Training Group · {memberKeys.length} / {MAX_GROUP_MEMBERS} People
             </p>
             <h2 className="mt-1 font-display text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white">
-              Partner Leaderboard & Profiles
+              Group Leaderboard &amp; Profiles
             </h2>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-2xl bg-slate-100 p-1 dark:bg-slate-900">
-            {(['male', 'female'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onSelectProfile(key)}
-                className={`min-h-[44px] rounded-xl px-4 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  activeProfileKey === key
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-              >
-                {profiles[key].name}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl bg-slate-100 p-1 dark:bg-slate-900">
+            {memberKeys.map((key) => {
+              const member = profiles[key];
+              if (!member) return null;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onSelectProfile(key)}
+                  className={`min-h-[44px] rounded-xl px-4 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    activeProfileKey === key
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {member.name}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-          {[
-            { data: male, score: maleScore, accent: 'text-blue-600 dark:text-blue-400' },
-            { data: female, score: femaleScore, accent: 'text-violet-700 dark:text-violet-400' },
-          ].map(({ data, score, accent }) => {
-            const isLeader = leaderKey === data.profileKey;
-            const isReadOnlyPartner =
-              cloudUser !== null && !householdAccess.allowedProfileKeys.includes(data.profileKey);
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {rankedMembers.map(({ key, data, score }, idx) => {
+            const isLeader = leaderKey === key;
+            const isReadOnly =
+              cloudUser !== null && !householdAccess.allowedProfileKeys.includes(key);
             return (
               <div
-                key={data.profileKey}
+                key={key}
                 className={`rounded-2xl border p-5 ${
-                  activeProfileKey === data.profileKey
+                  activeProfileKey === key
                     ? 'border-blue-600 bg-blue-50/40 dark:border-blue-500 dark:bg-blue-950/20'
                     : 'border-slate-200 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/40'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-base font-bold text-slate-900 dark:text-white">
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-bold text-slate-900 dark:text-white">
                       {data.name}
                       {isLeader ? ' · Leading' : ''}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                       {data.goal}
-                      {isReadOnlyPartner ? ' · View only from this account' : ''}
+                      {isReadOnly ? ' · View only' : ''}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Trophy className={`h-4 w-4 ${accent}`} />
-                    <span className={`font-mono-num text-xl font-bold ${accent}`}>{score}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Trophy
+                      className={`h-4 w-4 ${
+                        idx === 0 ? 'text-blue-600 dark:text-blue-400' : 'text-violet-600 dark:text-violet-400'
+                      }`}
+                    />
+                    <span className="font-mono-num text-xl font-bold text-slate-900 dark:text-white">
+                      {score}
+                    </span>
                   </div>
                 </div>
 
@@ -930,13 +1442,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <p className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
                       {data.vitalityPoints}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Vitality</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Momentum</p>
                   </div>
                   <div>
                     <p className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
                       {data.weeklyKm.toFixed(1)}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Trail km</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">km</p>
                   </div>
                   <div>
                     <p className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
@@ -950,75 +1462,107 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           })}
         </div>
 
-        {/* Tenax Screen 4: Quick Household Partner Nudge Bar */}
-        <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/45">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold tracking-wide uppercase text-slate-600 dark:text-slate-300">
-              Cheer {partnerProfile.name} on the Household Wall
-            </p>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              1-tap milestone post
-            </span>
+        {/* Group Nudge / Cheer Bar */}
+        {nudgeTargetProfile && (
+          <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/45">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold tracking-wide uppercase text-slate-600 dark:text-slate-300">
+                Cheer a Group Member
+              </p>
+              {otherMemberKeys.length > 1 ? (
+                <div className="flex flex-wrap gap-1">
+                  {otherMemberKeys.map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setNudgeTargetKey(k)}
+                      className={`min-h-[34px] rounded-lg px-2.5 text-xs font-semibold ${
+                        nudgeTargetKey === k
+                          ? 'bg-blue-600 text-white'
+                          : 'border border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                      }`}
+                    >
+                      {profiles[k]?.name}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Sending to {nudgeTargetProfile.name}
+                </span>
+              )}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(
+                [
+                  ['highfive', 'High Five', Sparkles],
+                  ['pr', 'New PR', Award],
+                  ['gym', 'Gym Time', Flame],
+                  ['trail', 'Outdoor Check-In', Compass],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={!canWriteProfile}
+                  onClick={() => sendMemberNudge(key)}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-blue-500 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-blue-400"
+                >
+                  <Icon className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            {nudgeSentNotice && (
+              <p role="status" className="mt-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {nudgeSentNotice}
+              </p>
+            )}
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {(
-              [
-                ['highfive', 'High Five', Sparkles],
-                ['pr', 'New PR', Award],
-                ['gym', 'Gym Time', Flame],
-                ['trail', 'Trail Check-In', Compass],
-              ] as const
-            ).map(([key, label, Icon]) => (
-              <button
-                key={key}
-                type="button"
-                disabled={!canWriteProfile}
-                onClick={() => sendPartnerNudge(key)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-blue-500 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-blue-400"
-              >
-                <Icon className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-          {nudgeSentNotice && (
-            <p role="status" className="mt-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              {nudgeSentNotice}
-            </p>
-          )}
-        </div>
+        )}
 
         {!hasAnyScore && (
           <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-            Clean slate — complete your first workout or trail session to start building your weekly household leaderboard.
+            Fresh start — complete your first workout or outdoor session to begin building your weekly group leaderboard.
           </p>
         )}
       </section>
 
-      {/* Community Lifestyle Photo Wall */}
+      {/* Group Photo Wall */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-              Household Community Photo Wall
+              Group Milestone Wall
             </h2>
             <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-              Share workout milestones, smoothies, and Johannesburg trail snaps between both phones.
+              Share workout milestones, meals, and outdoor snaps across your group.
             </p>
           </div>
-          <div className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-900">
-            {(['all', 'male', 'female'] as const).map((f) => (
+          <div className="flex gap-1 overflow-x-auto no-scrollbar rounded-xl bg-slate-100 p-1 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setWallFilter('all')}
+              className={`min-h-[44px] rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                wallFilter === 'all'
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              All Posts
+            </button>
+            {memberKeys.map((k) => (
               <button
-                key={f}
+                key={k}
                 type="button"
-                onClick={() => setWallFilter(f)}
-                className={`min-h-[44px] rounded-lg px-3.5 text-xs font-semibold ${
-                  wallFilter === f
+                onClick={() => setWallFilter(k)}
+                className={`min-h-[44px] rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                  wallFilter === k
                     ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
-                {f === 'all' ? 'All Posts' : profiles[f].name}
+                {profiles[k]?.name}
               </button>
             ))}
           </div>
@@ -1032,7 +1576,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           <div className="md:col-span-4 lg:col-span-3">
             <img
               src={photoDataUrl}
-              alt="Selected photo preview for Community Wall"
+              alt="Selected photo preview for Group Wall"
               referrerPolicy="no-referrer"
               className="aspect-[4/3] w-full rounded-xl object-cover"
             />
@@ -1060,13 +1604,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   disabled={!canWriteProfile}
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
-                  placeholder="e.g. Finished 6am strength session at Virgin Active"
+                  placeholder="e.g. Finished 6am strength session"
                   className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>
               <div>
                 <label htmlFor="wall-tag" className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Moment Tag
+                  Tag
                 </label>
                 <select
                   id="wall-tag"
@@ -1075,10 +1619,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   onChange={(e) => setPhotoTag(e.target.value)}
                   className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 >
-                  <option value="Studio Strength">Studio Strength</option>
-                  <option value="Duo Milestone">Duo Milestone</option>
-                  <option value="JHB Trails">JHB Trails</option>
-                  <option value="Smoothie Lab">Smoothie Lab</option>
+                  <option value="Strength">Strength</option>
+                  <option value="Group Milestone">Group Milestone</option>
+                  <option value="Outdoor">Outdoor</option>
+                  <option value="Food & Shakes">Food &amp; Shakes</option>
                 </select>
               </div>
             </div>
@@ -1092,10 +1636,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  ['Studio', BRAND_ASSETS.virtualStudio],
-                  ['Trails', BRAND_ASSETS.jhbTrails],
+                  ['Gym', BRAND_ASSETS.virtualStudio],
+                  ['Outdoor', BRAND_ASSETS.jhbTrails],
                   ['Smoothie', BRAND_ASSETS.smoothiesKitchen],
-                  ['Duo', BRAND_ASSETS.communityWall],
+                  ['Group', BRAND_ASSETS.communityWall],
                 ].map(([label, src]) => (
                   <button
                     key={label}
@@ -1121,7 +1665,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         {filteredPhotos.length === 0 ? (
           <div className="mt-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
-            No household photos posted yet. Share your first gym milestone or trail snapshot above.
+            No milestone photos posted yet. Share your first workout or outdoor snapshot above.
           </div>
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -1164,130 +1708,131 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         )}
       </section>
 
-      {/* Settings Hub, Profile Targets, Cloud Sync, Share Poster & Workout History */}
+      {/* SETTINGS HUB: Manage Group (up to 6), Editable Goals & Equipment, Connected Apps & Sync, Cloud Sync */}
       <section className="grid grid-cols-1 gap-6 md:grid-cols-12">
         <div className="space-y-6 rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827] md:col-span-7">
-          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-            Profile, Cloud Sync & Utilities
-          </h2>
-
-          {/* Private Household Cloud Sync (Local-Only by Default) */}
-          <div className="space-y-3 border-b border-slate-200 pb-5 dark:border-slate-800">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <Cloud className="mt-0.5 h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />
-                <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    {cloudSyncConfigured ? 'Private Household Cloud Sync' : 'Local-Only Storage (Default)'}
-                  </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    {!cloudSyncConfigured
-                      ? 'This app saves your logs and photos on this device. Both profiles are available here. Use Transfer or back up Gymie below to keep a private copy.'
-                      : cloudUser
-                        ? `Signed in as ${cloudUser.email}. Cloud sync merges records safely without overwriting your local history.`
-                        : 'Optional: sign in with an authorised household Google account to sync workouts, meals, trails, and photos across both devices.'}
-                  </p>
-                  {cloudSyncConfigured && cloudUser && householdAccess.mode === 'partner_account' && (
-                    <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      <span>
-                        Partner account scope: can edit{' '}
-                        {householdAccess.allowedProfileKeys.map((k) => profiles[k].name).join(' & ')} and view partner progress.
-                      </span>
-                    </p>
-                  )}
-                  {cloudSyncConfigured && pendingSyncCount > 0 && (
-                    <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
-                      {pendingSyncCount} local update(s) waiting to sync.
-                    </p>
-                  )}
-                  {cloudSyncConfigured && cloudError && (
-                    <p role="alert" className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
-                      {cloudError}
-                    </p>
-                  )}
-                  {uploadStatus && (
-                    <p role="status" className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {uploadStatus}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {cloudSyncConfigured && (
-                <div className="flex flex-wrap gap-2">
-                  {cloudUser ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={cloudSyncing || uploadingLocalLogs}
-                        onClick={onRetrySync}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        <RefreshCw className={`h-4 w-4 ${cloudSyncing ? 'animate-spin' : ''}`} />
-                        <span>{cloudSyncing ? 'Syncing…' : 'Sync Now'}</span>
-                      </button>
-                      {onUploadLocalLogsToCloud && (
-                        <button
-                          type="button"
-                          disabled={cloudSyncing || uploadingLocalLogs}
-                          onClick={async () => {
-                            setUploadStatus(null);
-                            const count = await onUploadLocalLogsToCloud();
-                            setUploadStatus(
-                              count > 0
-                                ? `Uploaded ${count} local record(s) to private household cloud.`
-                                : 'No unsynced local records to upload for your account.',
-                            );
-                          }}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-60 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
-                        >
-                          <CloudUpload className="h-4 w-4" />
-                          <span>{uploadingLocalLogs ? 'Uploading…' : 'Upload Local Logs'}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={onSignOutGoogle}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        <LogOut className="h-4 w-4" />
-                        <span>Sign Out</span>
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={cloudSyncing}
-                      onClick={onSignInGoogle}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-                    >
-                      <LogIn className="h-4 w-4" />
-                      <span>{cloudSyncing ? 'Connecting…' : 'Sign In with Google'}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+              Group, Goals &amp; Connected Apps
+            </h2>
+            <button
+              type="button"
+              onClick={onOpenFirstRunSetup}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Run Setup Wizard</span>
+            </button>
           </div>
 
-          {/* Evidence-Based Profile, Targets & Club Pass Settings */}
-          <form onSubmit={handleSaveProfile} className="space-y-4 border-b border-slate-200 pb-5 dark:border-slate-800">
+          {/* Manage Training Group (1 to 6 people, no relationship labels) */}
+          <div className="space-y-3 border-b border-slate-200 pb-5 dark:border-slate-800">
             <div className="flex items-center justify-between gap-2">
-              <div>
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 <p className="text-sm font-bold text-slate-900 dark:text-white">
-                  Training Goal, Daily Targets & Club Pass ({activeProfile.name})
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Set real calorie/protein targets and your club barcode ID.
+                  Manage People ({memberKeys.length} / {MAX_GROUP_MEMBERS})
                 </p>
               </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Solo, pair, family or group
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {memberKeys.map((k) => {
+                const m = profiles[k];
+                if (!m) return null;
+                return (
+                  <div
+                    key={k}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                      activeProfileKey === k
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                    }`}
+                  >
+                    <button type="button" onClick={() => onSelectProfile(k)}>
+                      {m.name}
+                    </button>
+                    {memberKeys.length > 1 && k !== 'male' && k !== 'female' && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveMember(k)}
+                        aria-label={`Remove ${m.name}`}
+                        className="ml-1 rounded p-0.5 text-slate-400 hover:text-rose-600"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {memberKeys.length < MAX_GROUP_MEMBERS && (
+              <form onSubmit={handleAddGroupMember} className="flex gap-2">
+                <label htmlFor="add-group-person" className="sr-only">
+                  Add person to group
+                </label>
+                <input
+                  id="add-group-person"
+                  type="text"
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  placeholder="Add a person’s name (up to 6 total)"
+                  className="flex-1 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add</span>
+                </button>
+              </form>
+            )}
+            {groupNotice && (
+              <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {groupNotice}
+              </p>
+            )}
+          </div>
+
+          {/* Editable Goal, Experience, Equipment & Daily Targets */}
+          <form onSubmit={handleSaveProfile} className="space-y-4 border-b border-slate-200 pb-5 dark:border-slate-800">
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                Goals, Equipment &amp; Food Targets ({activeProfile.name})
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Change your fitness goal, experience level, equipment, or daily targets anytime.
+              </p>
+            </div>
+
+            {/* Quick Goal Preset Selector */}
+            <div className="flex flex-wrap gap-1.5">
+              {GOAL_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={!canWriteProfile}
+                  onClick={() => setEditGoal(preset.goalText)}
+                  className={`min-h-[36px] rounded-xl px-3 text-xs font-semibold transition-colors ${
+                    editGoal === preset.goalText
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="prof-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Display Name
+                  Name
                 </label>
                 <input
                   id="prof-name"
@@ -1300,7 +1845,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               </div>
               <div>
                 <label htmlFor="prof-goal" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Primary Training Goal
+                  Current Goal
                 </label>
                 <input
                   id="prof-goal"
@@ -1310,6 +1855,42 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   onChange={(e) => setEditGoal(e.target.value)}
                   className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
+              </div>
+              <div>
+                <label htmlFor="prof-exp" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Experience Level
+                </label>
+                <select
+                  id="prof-exp"
+                  disabled={!canWriteProfile}
+                  value={editExperience}
+                  onChange={(e) => setEditExperience(e.target.value as ExperienceLevel)}
+                  className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                >
+                  {EXPERIENCE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="prof-equip" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Available Equipment
+                </label>
+                <select
+                  id="prof-equip"
+                  disabled={!canWriteProfile}
+                  value={editEquipment}
+                  onChange={(e) => setEditEquipment(e.target.value as EquipmentSetup)}
+                  className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                >
+                  {EQUIPMENT_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label htmlFor="prof-kcal" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -1343,43 +1924,45 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>
-              <div>
-                <label htmlFor="prof-branch" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Home Club Branch
+              <div className="sm:col-span-2">
+                <label htmlFor="prof-location" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Where You Train
                 </label>
                 <input
-                  id="prof-branch"
+                  id="prof-location"
                   type="text"
                   disabled={!canWriteProfile}
-                  value={editClubBranch}
-                  onChange={(e) => setEditClubBranch(e.target.value)}
+                  value={editLocation}
+                  onChange={(e) => setEditLocation(e.target.value)}
+                  placeholder="e.g. Local Gym, Home Setup"
                   className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="prof-member-id" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Club Member Number (optional)
-                </label>
-                <input
-                  id="prof-member-id"
-                  type="text"
-                  disabled={!canWriteProfile}
-                  value={editClubId}
-                  onChange={(e) => setEditClubId(e.target.value)}
-                  placeholder="Enter Virgin Active / Planet Fitness ID"
-                  className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-base sm:text-sm text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="submit"
                 disabled={!canWriteProfile}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 <Check className="h-4 w-4" />
-                <span>Save Profile Settings</span>
+                <span>Save Settings</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canWriteProfile}
+                onClick={() => {
+                  const matchedGoal =
+                    GOAL_PRESETS.find((g) => g.goalText === editGoal)?.id ?? 'general_fitness';
+                  onRebuildTailoredPlan(activeProfileKey, matchedGoal, editExperience, editEquipment);
+                  setProfileSaved(true);
+                  window.setTimeout(() => setProfileSaved(false), 2500);
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Rebuild Weekly Plan</span>
               </button>
               {profileSaved && (
                 <span role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
@@ -1389,12 +1972,95 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             </div>
           </form>
 
-          {/* Theme Switcher & Launch Screen Preview */}
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5 dark:border-slate-800">
+          {/* Connected Apps & Recommended Sync Hub (Apple Health, Garmin, Strava, Scales, Calendar, ChatGPT) */}
+          <div className="space-y-4 border-b border-slate-200 pb-5 dark:border-slate-800">
             <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-white">Appearance & Launch Screen</p>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                Connected Apps &amp; Recommended Syncs
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Import Apple Health or watch CSV exports, add calendar reminders, or share your training summary with ChatGPT.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700 ${
+                  !canWriteProfile ? 'pointer-events-none opacity-50' : ''
+                }`}
+              >
+                <Upload className="h-4 w-4" />
+                <span>Import Apple Health / Watch CSV</span>
+                <input type="file" accept=".csv,text/csv" onChange={handleCsvUpload} className="sr-only" />
+              </label>
+
+              <button
+                type="button"
+                onClick={exportWeeklyReminderIcs}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <CalendarPlus className="h-4 w-4 text-violet-600" />
+                <span>Calendar .ics</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyForChatGpt}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:border-blue-500 dark:border-slate-700 dark:text-slate-200"
+              >
+                {chatGptCopied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4 text-blue-600" />}
+                <span>{chatGptCopied ? 'Copied for ChatGPT!' : 'Copy for ChatGPT'}</span>
+              </button>
+
+              <a
+                href="https://chatgpt.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:border-blue-500 dark:border-slate-700 dark:text-slate-200"
+              >
+                <span>ChatGPT</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+
+              <PWAInstallButton compact />
+            </div>
+
+            {importStatus && (
+              <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {importStatus}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {RECOMMENDED_APP_SYNCS.map((src) => (
+                <div
+                  key={src.id}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">{src.name}</p>
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+                      {src.priority}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    {src.whyWorthSyncing}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    {src.howItWorksInWebApp}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button className="min-h-12 font-bold text-blue-700 dark:text-blue-300" onClick={()=>onNavigateTab?.('account')}>Manage devices, privacy and backup</button>
+          {/* Theme Switcher & Launch Screen Preview */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">Display &amp; Launch Screen</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Switch between Light Studio and Midnight Obsidian dark mode, or replay the branded launch screen.
+                Switch between light and high-contrast dark mode for bright gym floors.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1404,7 +2070,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-violet-700" />}
-                <span>{theme === 'dark' ? 'Switch to Light Studio' : 'Switch to Midnight Obsidian'}</span>
+                <span>{theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
               </button>
               <button
                 type="button"
@@ -1416,40 +2082,6 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               </button>
             </div>
           </div>
-
-          {/* Apple Health / Garmin CSV + Calendar .ics + PWA Install */}
-          <div className="space-y-3">
-            <p className="text-sm font-bold text-slate-900 dark:text-white">
-              Watch CSV Import, Apple Calendar & iPhone Install
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Import real watch exports (CSV columns: Date, Activity, DurationMin, Calories, DistanceKm) or add a recurring reminder to Apple Calendar.
-            </p>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <label className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 ${!canWriteProfile ? 'pointer-events-none opacity-50' : ''}`}>
-                <Upload className="h-4 w-4 text-blue-600" />
-                <span>Import Health/Garmin CSV</span>
-                <input type="file" accept=".csv,text/csv" onChange={handleCsvUpload} className="sr-only" />
-              </label>
-
-              <button
-                type="button"
-                onClick={exportWeeklyReminderIcs}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <CalendarPlus className="h-4 w-4 text-violet-600" />
-                <span>Export .ics Reminder</span>
-              </button>
-
-              <PWAInstallButton compact />
-            </div>
-
-            {importStatus && (
-              <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                {importStatus}
-              </p>
-            )}
-          </div>
         </div>
 
         {/* Share Progress Poster + Recent Workout History */}
@@ -1457,7 +2089,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                Share Progress Poster
+                Share Progress Card
               </h3>
               <button
                 type="button"
@@ -1465,11 +2097,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-violet-700 px-3.5 text-xs font-semibold text-white hover:bg-violet-800"
               >
                 <Share2 className="h-3.5 w-3.5" />
-                <span>Render Poster</span>
+                <span>Create Card</span>
               </button>
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Generate a Royal Blue & Obsidian summary card from your real logged stats for WhatsApp or Stories.
+              Generate a clean summary image from your real logged stats to share with your group.
             </p>
             <canvas ref={canvasRef} className="hidden" />
             {posterUrl && (
@@ -1485,7 +2117,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-600 text-xs font-semibold text-white hover:bg-blue-700"
                 >
                   <Download className="h-4 w-4" />
-                  <span>Download Poster PNG</span>
+                  <span>Download PNG</span>
                 </a>
               </div>
             )}
@@ -1506,11 +2138,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{w.title}</p>
                       <span className="font-mono-num shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400">
-                        +{w.vitalityAwarded} pts
+                        +{w.vitalityAwarded} momentum
                       </span>
                     </div>
                     <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
-                      {w.loggedAtIso ? formatShortTimestamp(w.loggedAtIso) : w.loggedDate} · {w.durationMin} min · {w.caloriesBurned} kcal
+                      {w.loggedAtIso ? formatShortTimestamp(w.loggedAtIso) : w.loggedDate} · {w.durationMin} min · {w.caloriesBurned>0?w.caloriesBurned+' kcal':'Energy unavailable'}
                       {w.totalVolumeKg > 0 ? ` · ${w.totalVolumeKg.toLocaleString()} kg` : ''}
                     </p>
                   </li>
@@ -1521,7 +2153,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
       </section>
 
-      {/* Tenax Screen 3 & 8: Monthly Recap Editorial Story Modal */}
+      {/* Monthly Recap Editorial Story Modal */}
       {recapOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"

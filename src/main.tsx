@@ -3,7 +3,7 @@ import App from './App';
 import { migrateV13 } from './utils/v13Import';
 import './index.css';
 
-const result = migrateV13();
+const result = import.meta.env.VITE_HOUSEHOLD_SERVER === 'true' ? { status:'private', message:'' } : migrateV13();
 const root = createRoot(document.getElementById('root')!);
 if (result.status === 'error') {
   root.render(<main className="mx-auto max-w-md p-6 bg-white text-slate-900">

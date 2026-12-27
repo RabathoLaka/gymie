@@ -1,38 +1,26 @@
-# Gymie
+# Gymie 15
 
-A phone-first workout diary for two people in Johannesburg. GitHub main is the source for the installed app. The site and repository are temporarily public. Anyone with the address can open them. The noindex tag is a search preference only.
+[Install Gymie](https://rabatholaka.github.io/gymie/) from Safari using Share → Add to Home Screen. This temporary public host runs locally on each device. Keep private exports in a secure location. Anyone with access to the browser profile can open that device’s local records.
 
-## Start on iPhone
+## One app
 
-1. In Safari open the Pages site and choose Share → Add to Home Screen. Launch the installed icon while online. Allow the first download to finish.
-2. Pick a local profile or choose Personalise. Each device keeps its own data. Both profiles can be viewed on the same device.
-3. Check in, select a routine and start. Watch the matching movement above its controls. Open Form & Mistakes for technique cues and optional 3D. Enter the load and reps, time or distance. Tick the set to start rest.
-4. Return after an interruption to resume automatically. Choose Finish, review minutes, save, then open View Analytics. Progress also offers Replay Launch Screen and Transfer or back up Gymie.
+The Studio and Pages editions use the same React source, catalogue, reporting model and service worker. The Gymie wordmark opens Today. The bottom bar opens Workouts, Food, Routes, Reports and Account. Reopen an unfinished workout to continue from the saved set. Select a report entry for details or corrections. Account contains setup, launch preview, preferences, transfer and device controls.
 
-## Privacy and data
+## Building
 
-The static build keeps records in browser storage. A profile switch is a convenience on a trusted device. Photos, logs and drafts can disappear if that storage is cleared or evicted. Save a private JSON backup before changing site, browser or device. It can contain both profiles. Never add backups to GitHub.
+Use Node 22.12+ and npm. Install the lockfile with `npm ci`.
 
-Existing v13 data on the same origin is read on first launch. The original keys are preserved. A separate Studio preview uses a different origin. Its records stay there until a user transfers a compatible backup. No automatic transfer between origins occurs.
+* `npm run build` produces the local-only Pages files and `dist`. Publish the repository root from main. The build ignores the private Maps browser key.
+* `npm run build:private` produces only the private `dist`. Serve it with `npm start` on an authenticated server. Studio uses `npm run dev` for the same production bundle on its assigned port. Keep the Studio Firebase configuration, host settings, credentials and database outside Git.
+* `npm run check` and `npm test` are release checks. See [device and server setup](native/README.md), [product scope](SPEC.md) and [release notes](PROJECT_STATE.md).
 
-Optional 3D downloads reference data from a pinned GitHub revision when requested. Open Food Facts receives a barcode for a network lookup. Map tiles come from OpenStreetMap or Esri. GPS is for foreground use. Club schedules are personal plans and the membership number is a reference for reception. Use the official club app for entry and bookings. Food, training and points estimates are informational.
+## Data and accounts
 
-## One release
+The legacy storage key stays in place for continuity. Account → Transfer or back up Gymie exports a portable JSON file. Use the original browser for legacy exports. Confirm ownership before restoring, and pause sync during imports. Studio’s previous unscoped browser storage stays intact. A signed-in account gets an isolated workspace. For authorised, profile-specific legacy SQL imports, confirm the original two assignments and configure `GYMIE_STUDIO_ROLES_CONFIRMED=true` on the private host. Existing records are kept. Never put an export in the repository.
 
-Use Node 24 and run these commands from the repository root.
+## Optional integrations
 
-```sh
-npm ci
-npm run check
-npm run build
-npm test
-npm run preview
-```
-
-Maintain the React and TypeScript source under src, the head in app.html and the worker in scripts/service-worker.js. The build generates the root index.html, sw.js, hashed assets and an equivalent dist folder. Commit source, the lockfile and the generated root outputs together. GitHub Pages serves main from the root. Keep the repository path and manifest identity stable for existing installs.
-
-[Release notes](PROJECT_STATE.md) · [Implementation](SPEC.md) · [Sunday journal](JOURNAL.md) · [Optional Supabase pairing and Web Push](supabase/DUO.md)
-
-## Credits
-
-The supplied [MoveKit](https://movekit.com/) H.264 previews are cropped to 480 × 480. No reuse rights for these clips are granted here. [Exercise metadata](https://github.com/movekit-dev/exercise-database) is credited separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The optional viewer adapts [TalkToFit 3D](https://github.com/cihataykas/talktofit-3d-exercises/tree/80680b74a694138bb78b3e05ccd2ad7b6cb7c073) under the [MIT licence](src/components/three/player/LICENSE). See [library and font notices](assets/vendor-licences.txt) and [Open Food Facts terms](https://world.openfoodfacts.org/terms-of-use).
+* Private coaching uses server-side `GEMINI_API_KEY`, `GEMINI_MODEL` and optionally `GEMINI_LIVE_MODEL`. Configure only models available to this project. Personal coaching context needs user consent and `GEMINI_PRIVATE_DATA_APPROVED=true` after a data-use review. The educational trainer does not diagnose injuries.
+* The private `VITE_GOOGLE_MAPS_API_KEY` must be restricted to the actual host and Maps JavaScript API. A browser Maps key is visible to visitors. The keyless view uses Leaflet. No Places or Routes API is required. Review provider quotas before enabling APIs.
+* Music uses `MUSIC_ORIGIN`, `SPOTIFY_CLIENT_ID` and the exact Spotify callback `/api/music/spotify/callback`, or server-side `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID`, `APPLE_MUSIC_PRIVATE_KEY`. Provider authorisation, entitlement and a compatible playback session are required.
+* Weekly article publishing is documented in [JOURNAL.md](JOURNAL.md). The app reads a validated local issue. Any external generation requires configured credentials.

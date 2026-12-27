@@ -1,3 +1,5 @@
+import { accountStorage as localStorage } from './accountStorage';
+import { APP_PREFS_STORAGE_KEY, DEFAULT_APP_PREFERENCES } from './appPreferences';
 import { EXERCISES_CATALOG, INITIAL_PROFILES, WEEKLY_PLAN_BY_PROFILE } from '../data/gymieData';
 import type {
   ClubBooking, CommunityPhoto, ExerciseItem, HouseholdProfile, LoggedMeal, LoggedWorkout,
@@ -19,9 +21,9 @@ const PREFS = 'gymie_device_prefs_v1';
 const OWNERS = ['male', 'female'] as const;
 type Store = Pick<Storage, 'setItem' | 'getItem' | 'removeItem'>;
 type Row = Record<string, unknown>;
-type History = Record<ProfileKey, Record<string, ExercisePerformanceRecord>>;
+type History = Record<string, Record<string, ExercisePerformanceRecord>>;
 type Data = {
-  profiles: Record<ProfileKey, HouseholdProfile>;
+  profiles: Record<string, HouseholdProfile>;
   activeProfileKey: ProfileKey;
   theme: ThemeMode;
   workouts: LoggedWorkout[];
@@ -30,6 +32,7 @@ type Data = {
   communityPhotos: CommunityPhoto[];
   bookings: ClubBooking[];
   customExercises: ExerciseItem[];
+  bodyMetrics?: Row[];
   weeklyPlans?: WeeklyPlanByProfile;
   weeklyPlansCustomized?: boolean;
   weeklyPlansVersion?: number;
@@ -278,7 +281,7 @@ function convert(source: unknown) {
 
 export function migrateV13(store?: Store): { status: 'none'|'existing'|'migrated'|'error'; message: string } {
   try {
-    const storage = store ?? window.localStorage;
+    const storage = store ?? localStorage;
     const pending = storage.getItem(PENDING);
     if (pending && storage.getItem(DRAFT) === null) {
       storage.setItem(DRAFT, pending);
@@ -313,6 +316,16 @@ function fields(item: unknown, text: string, numbers = ''): Row {
     clean[k] = item[k];
   }
   return clean;
+}
+
+function optional(item: Row, text = '', numbers = '', flags = ''): Row {
+  const present = (names:string) => names.split(' ').filter(k => k && item[k]!=null).join(' ');
+  const out = fields(item,present(text),present(numbers));
+  for (const key of present(flags).split(' ').filter(Boolean)) {
+    requireValid(typeof item[key] === 'boolean');
+    out[key] = item[key];
+  }
+  return out;
 }
 
 function records(value: unknown, parse: (entry: Row) => Row): Row[] {
@@ -353,10 +366,10 @@ function checkedSet(s: Row) {
 
 function performance(item: unknown) {
   const result = fields(item, 'exerciseId exerciseName effort loggedAtIso', 'weightKg reps setsCompleted');
-  requireValid(safeId(result.exerciseId) && ['Easy','Solid','Hard','Max'].includes(str(result.effort)));
+  requireValid(safeId(str(result.exerciseId).replace(/^(Warm-Up|Stretch)\//,'')) && ['Easy','Solid','Hard','Max'].includes(str(result.effort)));
   const rec = row(item);
   return {
-    ...result, exerciseId: result.exerciseId, targetKg: num(rec.targetKg) || undefined, durationSec: num(rec.durationSec) || undefined,
+    ...result, exerciseId: result.exerciseId, ...optional(rec, "", "targetKg durationSec"),
     distanceM: num(rec.distanceM) || undefined,
     completedSets: rec.completedSets ? records(rec.completedSets, checkedSet) : undefined,
   };
@@ -366,47 +379,80 @@ function checkedExercise(item: Row) {
   requireValid(safeId(item.id));
   const clean = fields(item, 'id name muscleGroup equipment category defaultReps cue motionType', 'defaultSets restSeconds');
   requireValid(num(clean.defaultSets) <= 100 && num(clean.restSeconds) <= 86400);
-  return { ...clean, isCustom: item.isCustom === true };
+  return { ...clean, ...optional(item,"difficulty"), isCustom: item.isCustom === true };
 }
 
+function checkedMeal(m: Row) {
+  return {...dated(m), ...fields(m, 'name source mealSlot', 'calories protein carbs fats'),
+    ...optional(m,'goalFitLabel','fibre'),
+    ingredients:records(m.ingredients??[], r => fields(r,'id name','grams caloriesPer100g proteinPer100g carbsPer100g fatsPer100g fibrePer100g'))};
+}
+function setHistory(value:unknown) {
+  if(value == null)return undefined;
+  requireValid(isRow(value));
+  return Object.fromEntries(Object.entries(value).map(([id,sets])=>{
+    requireValid(safeId(id));
+    return [id,records(sets,checkedSet)];
+  }));
+}
 function checkedState(input: unknown): Data {
   const source = row(input), profiles = row(source.profiles);
-  requireValid(parseProfileKey(source.activeProfileKey) && (source.theme === 'light' || source.theme === 'dark'));
-  const cleanProfiles = Object.fromEntries(OWNERS.map(key => {
+  requireValid(parseProfileKey(source.activeProfileKey) && (source.theme == null || source.theme === 'light' || source.theme === 'dark'));
+  const keys = Object.keys(profiles).map(parseProfileKey).filter((k):k is ProfileKey=>!!k);
+  requireValid(keys.length===Object.keys(profiles).length && keys.includes(source.activeProfileKey as ProfileKey));
+  const cleanProfiles = Object.fromEntries(keys.map(key => {
     const p = row(profiles[key]);
     requireValid(p.profileKey === key);
-    return [key, { ...INITIAL_PROFILES[key], ...fields(p, 'name goal bloodType clubBranch clubMemberId',
-      'targetCalories targetProtein targetCarbs targetFats vitalityGoal') }];
+    const extras = optional(p,'experienceLevel equipment activityLevel sexOption',
+      'ageYears bodyWeightKg heightCm targetFibre weeklyDaysTarget','isPregnantOrBreastfeeding');
+    const enums = {
+      experienceLevel:['beginner','intermediate','advanced'],equipment:['full_gym','dumbbells','home_bodyweight','kettlebells'],
+      activityLevel:['sedentary','light','moderate','active','very_active'],sexOption:['unspecified','male','female'],
+    };
+    for (const [k,values] of Object.entries(enums)) if(k in extras)requireValid(values.includes(str(extras[k])));
+    requireValid(['A','B','AB','O'].includes(str(p.bloodType)));
+    return [key, { ...(INITIAL_PROFILES[key] ?? INITIAL_PROFILES.male),profileKey:key, ...fields(p, 'name goal bloodType clubBranch clubMemberId',
+      'targetCalories targetProtein targetCarbs targetFats vitalityGoal'), ...extras }];
   }));
   const data = {
-    profiles: cleanProfiles, activeProfileKey: source.activeProfileKey, theme: source.theme,
+    profiles: cleanProfiles, activeProfileKey: source.activeProfileKey, theme: source.theme ?? "light", designThemeVersion:3,
+    bodyMetrics:records(source.bodyMetrics??[],m=>({...dated(m),...fields(m,"","weightKg"),...optional(m,"note","bodyFatPct")})),
     workouts: records(source.workouts, w => ({
       planDayIndex: w.planDayIndex === null ? null : (Number.isInteger(w.planDayIndex) ? num(w.planDayIndex) : undefined),
       ...dated(w), ...fields(w, 'title category notes', 'durationMin totalVolumeKg caloriesBurned setsCompleted vitalityAwarded'),
+      ...optional(w,"source","cadence heartRateAvgBpm"),setsByExId:setHistory(w.setsByExId),
       exerciseSummaries: records(w.exerciseSummaries ?? [], performance),
     })),
-    meals: records(source.meals, m => ({ ...dated(m), ...fields(m, 'name source mealSlot', 'calories protein carbs fats') })),
+    meals: records(source.meals,checkedMeal),
     trailSessions: records(source.trailSessions, t => {
-      requireValid(['Walk','Run','Hike'].includes(str(t.activityType)));
+      requireValid(['Walk','Run','Hike','Cycle'].includes(str(t.activityType)));
       return { ...dated(t), ...fields(t, 'trailId trailName activityType avgPace', 'durationMin distanceKm caloriesBurned'),
-        source: t.source === 'gps' ? 'gps' : 'manual' };
+        ...optional(t,'','movingSeconds elevationGainM steps'),
+        source: t.source === 'gps' ? 'gps' : 'manual',
+        recordedPoints:list(t.recordedPoints).filter(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(Number.isFinite)&&Math.abs(pt[0])<=90&&Math.abs(pt[1])<=180) };
     }),
-    communityPhotos: records(source.communityPhotos, p => {
+    communityPhotos: records(source.communityPhotos??[], p => {
       requireValid(isSafeImageDataOrAsset(p.imageData));
-      return { ...identity(p), ...fields(p, 'authorName caption tag createdAt', 'likes'), imageData: p.imageData };
+      return { ...identity(p), ...optional(p,"createdAtIso"), ...fields(p, 'authorName caption tag createdAt', 'likes'), imageData: p.imageData };
     }),
-    bookings: records(source.bookings, b => {
+    bookings: records(source.bookings??[], b => {
       requireValid(['planned','waitlist','booked'].includes(str(b.status)) && safeId(b.classId));
-      return { ...owner(b), ...fields(b, 'classId classTitle dayLabel timeLabel instructor clubBrand status') };
+      return { ...owner(b), ...optional(b,"updatedAtIso"), ...fields(b, 'classId classTitle dayLabel timeLabel instructor clubBrand status') };
     }),
-    customExercises: records(source.customExercises, e => {
+    customExercises: records(source.customExercises??[], e => {
       requireValid(safeId(e.id) && /^(custom-|cloud-ex-)/.test(e.id));
       return checkedExercise(e);
     }),
-    weeklyPlans: mergeSavedWeeklyPlans(WEEKLY_PLAN_BY_PROFILE, row(source.weeklyPlans)),
+    weeklyPlans: mergeSavedWeeklyPlans(WEEKLY_PLAN_BY_PROFILE, row(source.weeklyPlans) as Partial<WeeklyPlanByProfile>),
     weeklyPlansCustomized: source.weeklyPlansCustomized === true,
-    weeklyPlansVersion: 2,
+    weeklyPlansVersion: 3,
   };
+  for (const collection of [data.workouts,data.meals,data.trailSessions,data.communityPhotos,data.bookings,data.bodyMetrics]) {
+    requireValid(collection.every(entry=>keys.includes(owner(entry).profileKey)));
+  }
+  for (const [key, plan] of Object.entries(data.weeklyPlans)) {
+    requireValid(!!parseProfileKey(key) && plan.every(d=>d.exerciseIds.every(safeId)));
+  }
   return data as unknown as Data;
 }
 
@@ -429,95 +475,230 @@ function checkedDraft(raw: unknown) {
   };
 }
 
-export function exportGymieBackup(storage: Store = window.localStorage): string {
-  const state = read(storage.getItem(STATE));
-  requireValid(state);
-  return JSON.stringify({
-    format: 'gymie-14', state: checkedState(state), history: read(storage.getItem(HISTORY)),
-    draft: read(storage.getItem(DRAFT)),
-    daily: Object.fromEntries(OWNERS.map(key => [key, readDaily(key, storage)])),
+const parsed = (x: unknown) => typeof x === 'string' ? read(x) : x;
+const collections = ['workouts','meals','trailSessions','bookings','communityPhotos','customExercises','bodyMetrics'] as const;
+const supplemental = {
+  hydrationLogs:'gymie_hydration_logs_v1', recoveryLogs:'gymie_recovery_logs_v1',
+  dailySteps:'gymie_daily_steps_v1', personalGoals:'gymie_personal_goals_v1',
+  challenges:'gymie_challenges_v1', scheduledSessions:'gymie_scheduled_sessions_v1',
+};
+const MEMORY = 'gymie_coach_memory_v1';
+const validTime = (value:unknown) => typeof value==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+function preferences(value:unknown) {
+  requireValid(isRow(value));
+  const clean:Row = {};
+  const options:Record<string,unknown[]> = {
+    accentId:['royal','ocean','emerald','indigo'], textScale:[100,115,130],
+    locale:['en-GB','en-US','en-ZA'],speechRate:[.85,1,1.25],preferredMusicService:['apple','spotify'],
+    reminderFrequency:['daily','training_days','weekdays'],
+  };
+  for(const [name,example] of Object.entries(DEFAULT_APP_PREFERENCES)) {
+    const val=value[name];
+    if(val == null || ['notificationsEnabled','appleMusicConnected','spotifyConnected'].includes(name))continue;
+    if(options[name])requireValid(options[name].includes(val));
+    else if(name==='musicVolume')requireValid(num(val,-1)>=0 && num(val)<=100);
+    else if(typeof example==='boolean')requireValid(typeof val==='boolean');
+    else requireValid(validTime(val));
+    clean[name]=val;
+  }
+  return clean;
+}
+
+function extraRecords(name:string, value:unknown, keys:string[]) {
+  return records(value, r => {
+    if(name==='challenges') {
+      requireValid(safeId(r.id) && keys.includes(str(r.createdByKey)) && Array.isArray(r.participantKeys) &&
+        r.participantKeys.every(k=>keys.includes(k)) && validDay(r.startDate) && validDay(r.endDate) && r.startDate<=r.endDate &&
+        ['workouts','distance_km','recovery_days','steps'].includes(str(r.metric)));
+      return {...fields(r,'id title metric unit startDate endDate createdByKey rewardBadge','targetValue'),
+        participantKeys:r.participantKeys, isShared:false,shareOptInKeys:[]};
+    }
+    requireValid(keys.includes(owner(r).profileKey));
+    if(name==='dailySteps') {
+      requireValid(validDay(r.loggedDate) && ['manual','device_sensor','apple_health_import','health_connect_import','wearable_csv'].includes(str(r.source)));
+      return {...owner(r),...fields(r,'loggedDate source','steps'),...optional(r,'','activeCaloriesKcal restingHeartRateBpm sleepHours','stepsAvailable')};
+    }
+    if(name==='hydrationLogs') return {...dated(r),...fields(r,'','waterMl coffeeCups'),...optional(r,'updatedAtIso')};
+    if(name==='recoveryLogs') {
+      requireValid(['mobility','stretch','sleep_checkin','rest_day','easy_walk'].includes(str(r.activityType)));
+      return {...dated(r),...fields(r,'activityType label','durationMin pointsAwarded'),...optional(r,'notes','sleepHours readinessScore')};
+    }
+    if(name==='personalGoals') {
+      requireValid(validDay(r.reviewDate) && ['training','cardio','nutrition','recovery','body'].includes(str(r.category)));
+      return {...identity(r),...fields(r,'category title unit reviewDate createdAtIso','baselineValue targetValue')};
+    }
+    requireValid(name==='scheduledSessions' && validDay(r.scheduledDate) && validTime(r.scheduledTime) &&
+      ['head_coach','program_architect','physio','nutritionist'].includes(str(r.trainerRole)) &&
+      ['scheduled','completed','cancelled'].includes(str(r.status)));
+    return {...identity(r),...fields(r,'trainerRole trainerName title scheduledDate scheduledTime status','durationMin'),...optional(r,'notes')};
   });
 }
 
-const parsed = (x: unknown) => typeof x === 'string' ? read(x) : x;
+const LEGACY_ROUTE='gymie_active_route_draft_v2';
+// Only read the current account's namespace. Old Studio never recorded a verified
+// owner for unscoped data, so a private sign-in cannot establish its provenance.
+export function recoverLegacyRoute(storage:Store=localStorage) {
+  const route=read(storage.getItem(LEGACY_ROUTE));
+  const state=row(read(storage.getItem(STATE)));
+  const key=parseProfileKey(state.activeProfileKey);
+  requireValid(key && isRow(row(state.profiles)[key]) && route!=null &&
+    (row(route).profileKey==null || row(route).profileKey===key));
+  const dest=LEGACY_ROUTE+'_'+key;
+  if(storage.getItem(dest) || storage.getItem('gymie_active_trail_v1_'+key))
+    throw new Error('You already have a saved route for this profile. It has been kept.');
+  const clean=checkedRoute(route);
+  write(storage,new Map([[dest,{...clean,pausedAtMs:row(clean).pausedAtMs??Date.now(),newSegment:true}]]));
+  storage.removeItem(LEGACY_ROUTE);
+}
+function checkedRoute(value:unknown) {
+  const route=row(value);
+  requireValid(['Walk','Run','Cycle','Hike'].includes(str(route.activityType)));
+  const points=records(route.points??[],p=>{
+    requireValid(typeof p.lat==='number' && Math.abs(p.lat)<=90 && typeof p.lng==='number' && Math.abs(p.lng)<=180);
+    return {lat:p.lat,lng:p.lng,...fields(p,'','timestampMs'),...optional(p,'','accuracyM speedMps','startsSegment'),
+      altitudeM:typeof p.altitudeM==='number'&&Number.isFinite(p.altitudeM)?p.altitudeM:null};
+  });
+  return {...fields(route,'activityType','startedAtMs accumulatedPausedMs distanceKm'),
+    ...optional(route,'trailId trailName','stepsCount pausedAtMs'),points};
+}
 
-export function importGymieBackup(json: string, storage: Store = window.localStorage): string {
-  requireValid(typeof json === 'string' && json.length <= 15_000_000);
-  const source = row(read(json));
-  requireValid(source.format === undefined || source.format === 'gymie-14');
-  const incoming = checkedState(parsed(source.state ?? source[STATE] ?? source));
-  const draft = parsed(source.draft ?? source[DRAFT]);
-  const history = row(parsed(source.history ?? source[HISTORY]));
-  const local = read(storage.getItem(STATE));
-  const changes = new Map<string, unknown>();
-  for (const key of OWNERS) {
-    const daily = row(source.daily)[key];
-    if (!daily) continue;
-    requireValid(isRow(daily) && isRow(daily.entries) && Array.isArray(daily.equipment) && Array.isArray(daily.avoid));
-    const entries = Object.entries(daily.entries);
-    requireValid(entries.every(([date, entry]) => validDay(date) && isRow(entry)));
-    const incomingDaily = readDaily(key, { getItem: name => name === dailyKey(key) ? JSON.stringify(daily) : null });
-    const saved = storage.getItem(dailyKey(key));
-    const current = saved || storage.getItem('gymie_v7_state') || storage.getItem('gymie_v2_state')
-      ? readDaily(key, storage) : null;
-    changes.set(dailyKey(key), {
-      ...(current ?? incomingDaily),
-      entries: { ...incomingDaily.entries, ...current?.entries },
+// The same allowlist is applied both when writing a file and when bringing one in.
+// No restored setting can sign in, connect a device, enable push or consent to sharing.
+function extrasFor(keys:string[], readKey:(key:string,alias?:string)=>unknown, activeProfileKey:string) {
+  const out:Row={};
+  for(const [name,key] of Object.entries(supplemental)) {
+    const value=readKey(key,name);
+    if(value!=null)out[key]=extraRecords(name,value,keys);
+  }
+  const prefs=readKey(APP_PREFS_STORAGE_KEY,'preferences');
+  if(prefs!=null)out[APP_PREFS_STORAGE_KEY]=preferences(prefs);
+  const memories=readKey(MEMORY,'coachingMemories');
+  if(memories!=null) {
+    requireValid(isRow(memories));
+    out[MEMORY]=Object.fromEntries(keys.filter(k=>memories[k]!=null).map(k=>[k,records(memories[k],m=>{
+      requireValid(safeId(m.id) && ['injury','preference','equipment','goal'].includes(str(m.category)));
+      return fields(m,'id category note createdAtIso');
+    })]));
+  }
+  for(const key of keys) {
+    const mealKey='gymie_meal_plan_v1_'+key, meals=readKey(mealKey);
+    if(meals!=null)out[mealKey]=records(meals,r=>{requireValid(r.profileKey===key); return checkedMeal(r);});
+    const favKey='gymie_fav_meals_v1_'+key, fav=readKey(favKey);
+    if(fav!=null) { requireValid(Array.isArray(fav) && fav.every(safeId)); out[favKey]=fav; }
+    const restKey='gymie_ex_rest_prefs_v1_'+key, rest=readKey(restKey)??readKey('gymie_ex_rest_prefs_v1');
+    if(rest!=null) {
+      requireValid(isRow(rest) && Object.entries(rest).every(([id,sec])=>safeId(id.replace(/^(Warm-Up|Stretch)\//,''))&&num(sec,-1)>=0&&num(sec)<=86400));
+      out[restKey]=rest;
+    }
+    const routeKey='gymie_active_route_draft_v2_'+key, route=readKey(routeKey)??readKey('gymie_active_trail_v1_'+key)
+      ??(key===activeProfileKey?readKey('gymie_active_route_draft_v2'):undefined);
+    if(route!=null && row(route).profileKey!=null)requireValid(row(route).profileKey===key);
+    if(route!=null)out[routeKey]=checkedRoute(route);
+  }
+  return out;
+}
+
+export function exportGymieBackup(storage:Store=localStorage):string {
+  const state=checkedState(read(storage.getItem(STATE)));
+  const keys=Object.keys(state.profiles) as ProfileKey[];
+  const history=row(read(storage.getItem(HISTORY)));
+  const draft=read(storage.getItem(DRAFT));
+  return JSON.stringify({
+    format:'gymie-15',state,
+    history:Object.fromEntries(keys.map(key=>[key,Object.fromEntries(Object.entries(row(history[key])).map(([id,item])=>[id,performance(item)]))])),
+    draft:draft==null?undefined:checkedDraft(draft),
+    daily:Object.fromEntries(keys.map(key=>[key,readDaily(key,storage)])),
+    extras:extrasFor(keys,key=>read(storage.getItem(key)),state.activeProfileKey),
+  });
+}
+
+export function importGymieBackup(json:string,storage:Store=localStorage):string {
+  requireValid(typeof json==='string' && json.length<=32_000_000);
+  const root=row(read(json));
+  requireValid(root.format===undefined || ['gymie-14','gymie-15','gymie-account-15'].includes(str(root.format)));
+  const source=root.format==='gymie-account-15'?row(root.local):root;
+  const incoming=checkedState(parsed(source.state??source[STATE]??source));
+  const keys=Object.keys(incoming.profiles) as ProfileKey[];
+  const local=read(storage.getItem(STATE));
+  const target=row(local);
+  if(local!==undefined)checkedState(target);
+  const changes=new Map<string,unknown>();
+  const extras=extrasFor(keys,(key,alias)=>parsed(row(source.extras)[key]??source[key]??(alias?source[alias]:undefined)),incoming.activeProfileKey);
+  const draft=parsed(source.draft??source[DRAFT]);
+  let skippedDraft=false;
+  if(draft!=null) {
+    const checked=checkedDraft(draft);
+    requireValid(keys.includes(checked.profileKey));
+    skippedDraft=!!(storage.getItem(DRAFT)||storage.getItem(PENDING));
+    if(!skippedDraft)changes.set(DRAFT,checked);
+  }
+  const history=row(parsed(source.history??source[HISTORY]));
+  const existingHistory=row(read(storage.getItem(HISTORY)));
+  for(const key of keys) {
+    const current=row(existingHistory[key]);
+    for(const [id,rec] of Object.entries(row(history[key]))) {
+      const clean=performance(rec);
+      requireValid(clean.exerciseId===id);
+      if(!Object.hasOwn(current,id))current[id]=clean;
+    }
+    existingHistory[key]=current;
+    const daily=row(source.daily)[key]??parsed(source[dailyKey(key)]);
+    if(daily==null)continue;
+    requireValid(isRow(daily)&&isRow(daily.entries)&&Array.isArray(daily.equipment)&&Array.isArray(daily.avoid));
+    requireValid(Object.entries(daily.entries).every(([date,entry])=>validDay(date)&&isRow(entry)));
+    const incomingDaily=readDaily(key,{getItem:name=>name===dailyKey(key)?JSON.stringify(daily):null});
+    const saved=storage.getItem(dailyKey(key))||storage.getItem('gymie_v7_state')||storage.getItem('gymie_v2_state')?readDaily(key,storage):null;
+    changes.set(dailyKey(key),{...(saved??incomingDaily),entries:{...incomingDaily.entries,...saved?.entries}});
+  }
+  changes.set(HISTORY,existingHistory);
+  let added=0;
+  function merge(key:string,old:unknown,items:unknown[]) {
+    requireValid(old==null||Array.isArray(old));
+    const unique=(x:unknown)=>{
+      const item=row(x), prefix=str(item.profileKey)+'/';
+      if(key==='bookings')return prefix+str(item.classId);
+      if(key===supplemental.dailySteps||key===supplemental.hydrationLogs)return prefix+str(item.loggedDate);
+      return prefix+str(item.id).replace(/^restored-cloud-(\d+)$/, '$1');
+    };
+    const seen=new Set(list(old).map(unique));
+    const additions=items.filter(item=>{
+      const id=unique(item);
+      if(seen.has(id))return false;
+      seen.add(id);
+      return true;
     });
+    added+=additions.length;
+    return [...additions,...list(old)];
   }
-  let skippedDraft = false;
-  if (draft != null) {
-    const checked = checkedDraft(draft);
-    skippedDraft = !!(storage.getItem(DRAFT) || storage.getItem(PENDING));
-    if (!skippedDraft) changes.set(PENDING, checked);
+  const prefs=row(read(storage.getItem(PREFS)));
+  const fresh=local===undefined||(!prefs.setupDone && !prefs.onboardingV2Done && !target.weeklyPlansCustomized &&
+    !storage.getItem(DRAFT)&&!storage.getItem('gymie_v7_state')&&!storage.getItem('gymie_v2_state') &&
+    collections.every(k=>!list(target[k]).length) &&
+    Object.entries(row(target.profiles)).every(([k,p])=>OWNERS.some(o=>o===k &&
+      Object.entries(row(p)).every(([field,value])=>row(INITIAL_PROFILES[o])[field]===value))));
+  const result:Row=fresh?{...incoming}:{...target,
+    profiles:{...incoming.profiles,...row(target.profiles)},
+    weeklyPlans:{...incoming.weeklyPlans,...row(target.weeklyPlans)}};
+  for(const k of collections)result[k]=merge(k,target[k],list(incoming[k]));
+  changes.set(STATE,result);
+  if(fresh)changes.set(PREFS,{...prefs,defaultProfileKey:incoming.activeProfileKey,setupDone:true,onboardingV2Done:true});
+  for(const [key,value] of Object.entries(extras)) {
+    const old=read(storage.getItem(key));
+    if(key.startsWith('gymie_active_route_draft_v2_')) {
+      const profile=key.slice('gymie_active_route_draft_v2_'.length);
+      if(!old && !storage.getItem('gymie_active_route_draft_v2') && !storage.getItem('gymie_active_trail_v1_'+profile))changes.set(key,{...row(value),pausedAtMs:row(value).pausedAtMs??Date.now(),newSegment:true});
+    } else if(key===MEMORY) {
+      const notes=row(old);
+      for(const [profile,items] of Object.entries(row(value)))notes[profile]=merge(key,notes[profile],list(items));
+      changes.set(key,notes);
+    } else if(key.startsWith('gymie_fav_meals_v1_')) {
+      changes.set(key,[...new Set([...list(old),...list(value)])]);
+    } else if(Array.isArray(value))changes.set(key,merge(key,old,value));
+    else if(key===APP_PREFS_STORAGE_KEY && Object.entries(DEFAULT_APP_PREFERENCES).every(([k,v])=>row(old)[k]==null||row(old)[k]===v))
+      changes.set(key,{...row(old),...row(value)});
+    else changes.set(key,{...row(value),...row(old)});
   }
-  const existingHistory = row(read(storage.getItem(HISTORY)));
-  for (const key of OWNERS) {
-    const current = row(existingHistory[key]);
-    for (const [id, rec] of Object.entries(row(history[key]))) {
-      const clean = performance(rec);
-      requireValid(clean.exerciseId === id);
-      if (!Object.hasOwn(current, id)) current[id] = clean;
-    }
-    existingHistory[key] = current;
-  }
-  changes.set(HISTORY, existingHistory);
-  const collections = ['workouts','meals','trailSessions','bookings','communityPhotos','customExercises'] as const;
-  let added = 0;
-  if (local !== undefined) {
-    const target = row(local);
-    checkedState(target);
-    // A freshly opened PWA writes defaults before its first setup. Only replace those defaults.
-    const empty = !row(read(storage.getItem(PREFS))).setupDone &&
-      !storage.getItem(DRAFT) && !target.weeklyPlansCustomized &&
-      !storage.getItem('gymie_v7_state') && !storage.getItem('gymie_v2_state') &&
-      collections.every(k => !list(target[k]).length) &&
-      OWNERS.every(k => row(row(target.profiles)[k]).name === INITIAL_PROFILES[k].name);
-    if (!empty) {
-      for (const k of collections) {
-        const old = list(target[k]);
-        const unique = (x: unknown) => {
-          if (k === 'bookings') return str(row(x).profileKey) + '/' + str(row(x).classId);
-          return str(row(x).id).replace(/^restored-cloud-(\d+)$/, '$1');
-        };
-        const seen = new Set(old.map(unique));
-        const additions = incoming[k].filter(x => {
-          if (seen.has(unique(x))) return false;
-          seen.add(unique(x));
-          return true;
-        });
-        added += additions.length;
-        target[k] = [...additions, ...old];
-      }
-      changes.set(STATE, target);
-    }
-  }
-  if (!changes.has(STATE)) {
-    changes.set(STATE, incoming);
-    changes.set(PREFS, { defaultProfileKey: incoming.activeProfileKey, setupDone: true });
-    added = collections.reduce((sum, k) => sum + incoming[k].length, 0);
-  }
-  write(storage, changes);
-  return 'Added ' + added + ' records on this device.' +
-    (skippedDraft ? ' Your current workout was kept. The backup draft was skipped.' : '');
+  write(storage,changes);
+  return 'Added '+added+' records on this device.'+
+    (skippedDraft?' Your current workout was kept. The backup draft was skipped.':'');
 }

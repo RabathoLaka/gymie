@@ -1,7 +1,7 @@
 'use strict';
 importScripts('./push-sw.js');
 
-const CACHE_NAME = 'gymie-v14-__REVISION__';
+const CACHE_NAME = 'gymie-v15-__REVISION__';
 const ROOT = self.registration.scope;
 const assetURL = path => new URL(path, ROOT).href;
 const INDEX = assetURL('index.html');
@@ -75,7 +75,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     await self.clients.claim();
     for (const name of await caches.keys()) {
-      if (name !== CACHE_NAME && /^gymie-v1(3$|4-[a-f0-9]{12}$)/.test(name)) {
+      if (name !== CACHE_NAME && /^gymie-v1(3$|[45]-[a-f0-9]{12}$)/.test(name)) {
         const old = await caches.open(name);
         if (await old.match(INDEX)) {
           const cache = await caches.open(CACHE_NAME);

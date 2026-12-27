@@ -1,7 +1,27 @@
-export type ProfileKey = 'male' | 'female';
+export type ProfileKey =
+  | 'male'
+  | 'female'
+  | 'member-3'
+  | 'member-4'
+  | 'member-5'
+  | 'member-6';
+
 export type BloodType = 'O' | 'A' | 'B' | 'AB';
-export type AppTab = 'home' | 'train' | 'fuel' | 'trails' | 'progress';
+export type AppTab = 'home' | 'train' | 'fuel' | 'trails' | 'progress' | 'account';
+export type TabId = AppTab;
 export type ThemeMode = 'light' | 'dark';
+
+export type ExperienceLevel = 'beginner' | 'intermediate' | 'advanced';
+export type EquipmentSetup = 'full_gym' | 'dumbbells' | 'home_bodyweight' | 'kettlebells';
+export type GoalPresetId = 'build_muscle' | 'lose_fat' | 'get_stronger' | 'general_fitness';
+export type ExerciseDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
+export type MealGoalFitLevel =
+  | 'Excellent fit'
+  | 'Good fit'
+  | 'Partial fit'
+  | 'Needs adjustment'
+  | 'Outside target';
 
 export interface HouseholdProfile {
   profileKey: ProfileKey;
@@ -12,6 +32,7 @@ export interface HouseholdProfile {
   targetProtein: number;
   targetCarbs: number;
   targetFats: number;
+  targetFibre?: number;
   vitalityPoints: number;
   vitalityGoal: number;
   weeklyWorkouts: number;
@@ -19,6 +40,108 @@ export interface HouseholdProfile {
   streakDays: number;
   clubBranch: string;
   clubMemberId: string;
+  experienceLevel?: ExperienceLevel;
+  equipment?: EquipmentSetup;
+  weeklyDaysTarget?: number;
+  ageYears?: number;
+  heightCm?: number;
+  bodyWeightKg?: number;
+  sexOption?: 'unspecified' | 'male' | 'female';
+  activityLevel?: ActivityLevel;
+  isPregnantOrBreastfeeding?: boolean;
+}
+
+export interface BodyMetricEntry {
+  id: string;
+  profileKey: ProfileKey;
+  weightKg: number;
+  bodyFatPct?: number;
+  loggedDate: string;
+  note?: string;
+}
+
+export interface MealIngredientEntry {
+  id: string;
+  name: string;
+  grams: number;
+  caloriesPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatsPer100g: number;
+  fibrePer100g: number;
+}
+
+export interface HydrationLogEntry {
+  id: string;
+  profileKey: ProfileKey;
+  loggedDate: string;
+  waterMl: number;
+  coffeeCups: number;
+  updatedAtIso?: string;
+}
+
+export interface RecoveryLogEntry {
+  id: string;
+  profileKey: ProfileKey;
+  loggedDate: string;
+  activityType: 'mobility' | 'stretch' | 'sleep_checkin' | 'rest_day' | 'easy_walk';
+  label: string;
+  durationMin: number;
+  sleepHours?: number;
+  readinessScore?: number; // 1-5
+  pointsAwarded: number;
+  notes?: string;
+}
+
+export interface ChallengeItem {
+  id: string;
+  title: string;
+  metric: 'workouts' | 'distance_km' | 'recovery_days' | 'steps';
+  targetValue: number;
+  unit: string;
+  startDate: string;
+  endDate: string;
+  createdByKey: ProfileKey;
+  participantKeys: ProfileKey[];
+  shareOptInKeys: ProfileKey[];
+  rewardBadge: string;
+  isShared: boolean;
+}
+
+export interface PersonalGoalItem {
+  id: string;
+  profileKey: ProfileKey;
+  category: 'training' | 'cardio' | 'nutrition' | 'recovery' | 'body';
+  title: string;
+  baselineValue: number;
+  targetValue: number;
+  unit: string;
+  reviewDate: string;
+  createdAtIso: string;
+}
+
+export interface ScheduledTrainerSession {
+  id: string;
+  profileKey: ProfileKey;
+  trainerRole: 'head_coach' | 'program_architect' | 'physio' | 'nutritionist';
+  trainerName: string;
+  title: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  durationMin: number;
+  status: 'scheduled' | 'completed' | 'cancelled';
+  notes?: string;
+}
+
+export interface DailyStepEntry {
+  stepsAvailable?: boolean;
+  profileKey: ProfileKey;
+  loggedDate: string;
+  steps: number;
+  source: 'manual' | 'device_sensor' | 'apple_health_import' | 'health_connect_import' | 'wearable_csv';
+  activeCaloriesKcal?: number;
+  restingHeartRateBpm?: number;
+  sleepHours?: number;
 }
 
 export interface ExerciseItem {
@@ -31,11 +154,9 @@ export interface ExerciseItem {
     | 'Hypertrophy'
     | 'Warm-Up'
     | 'Stretch'
-    | 'Elemental Fire'
-    | 'Elemental Wind'
-    | 'Elemental Earth'
-    | 'Elemental Water'
-    | 'Virgin Active';
+    | 'Conditioning'
+    | 'Studio & Classes';
+  difficulty?: ExerciseDifficulty;
   defaultSets: number;
   defaultReps: string;
   restSeconds: number;
@@ -57,7 +178,9 @@ export interface WorkoutPlanDay {
 }
 
 export interface LoggedWorkout {
-  planDayIndex?: number | null;
+  planDayIndex?:number|null;
+  cadence?:number;
+  setsByExId?:Record<string,import('../utils/workoutSession').ActiveSetRow[]>;
   id: string;
   profileKey: ProfileKey;
   title: string;
@@ -70,6 +193,8 @@ export interface LoggedWorkout {
   notes: string;
   loggedDate: string;
   loggedAtIso?: string;
+  source?: 'gymie' | 'apple_health' | 'health_connect' | 'garmin' | 'csv';
+  heartRateAvgBpm?: number | null;
   exerciseSummaries?: {
     exerciseId: string;
     exerciseName: string;
@@ -85,11 +210,12 @@ export interface MealCatalogItem {
   id: string;
   name: string;
   brand: string;
-  category: 'SA Meals' | 'Kauai Smoothies' | 'Goal Smoothies' | 'Quick Snacks';
+  category: 'Everyday Meals' | 'Cafe Smoothies' | 'Goal Smoothies' | 'Quick Snacks';
   calories: number;
   protein: number;
   carbs: number;
   fats: number;
+  fibre?: number;
   serving: string;
   barcode?: string;
   focusNote?: string;
@@ -104,15 +230,18 @@ export interface LoggedMeal {
   protein: number;
   carbs: number;
   fats: number;
+  fibre?: number;
   mealSlot: string;
   loggedDate: string;
   loggedAtIso?: string;
+  goalFitLabel?: MealGoalFitLevel;
+  ingredients?: MealIngredientEntry[];
 }
 
 export interface ClubClassItem {
   id: string;
   title: string;
-  clubBrand: 'Virgin Active' | 'Planet Fitness';
+  clubBrand: 'Strength & HIIT' | 'Mind & Body' | 'Combat & Turf';
   branch: string;
   dayOffset: number;
   dayLabel: string;
@@ -173,16 +302,22 @@ export interface JhbTrail {
   highlights: string;
 }
 
+export type TrailActivityType = 'Hike' | 'Run' | 'Walk' | 'Cycle';
+
 export interface TrailSession {
   id: string;
   profileKey: ProfileKey;
   trailId: string;
   trailName: string;
-  activityType: 'Walk' | 'Run' | 'Hike';
+  activityType: TrailActivityType;
   distanceKm: number;
   durationMin: number;
+  movingSeconds?: number;
   caloriesBurned: number;
   avgPace: string;
+  elevationGainM?: number | null;
+  steps?: number | null;
+  recordedPoints?: [number, number][];
   loggedDate: string;
   loggedAtIso?: string;
   source?: 'gps' | 'manual';

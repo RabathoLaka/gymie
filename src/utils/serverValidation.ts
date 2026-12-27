@@ -18,7 +18,7 @@ function cleanText(value: unknown, maxLen: number, fallback = ''): string {
 }
 
 export function parseProfileKey(value: unknown): ProfileKey | null {
-  if (value === 'male' || value === 'female') return value;
+  if (typeof value === 'string' && /^(?:male|female|member-[3-6])$/.test(value)) return value as ProfileKey;
   return null;
 }
 
@@ -66,7 +66,7 @@ export function validateProfilePayload(body: Record<string, unknown>) {
       weeklyWorkouts: clampInt(body.weeklyWorkouts, 0, 30, 0),
       weeklyKm: clampFloat(body.weeklyKm, 0, 500, 0),
       streakDays: clampInt(body.streakDays, 0, 3650, 0),
-      clubBranch: cleanText(body.clubBranch, 80, 'Virgin Active SA'),
+      clubBranch: cleanText(body.clubBranch, 80, ''),
       clubMemberId: cleanText(body.clubMemberId, 40, ''),
     },
   };
@@ -75,7 +75,7 @@ export function validateProfilePayload(body: Record<string, unknown>) {
 export function validateWorkoutPayload(body: Record<string, unknown>) {
   const profileKey = parseProfileKey(body.profileKey);
   const title = cleanText(body.title, 120);
-  if (!profileKey) return { ok: false as const, error: 'Valid profileKey (male or female) is required.' };
+  if (!profileKey) return { ok: false as const, error: 'Valid profileKey is required.' };
   if (!title) return { ok: false as const, error: 'Workout title is required.' };
 
   return {
@@ -168,7 +168,7 @@ export function validateTrailSessionPayload(body: Record<string, unknown>) {
     return { ok: false as const, error: 'profileKey, trailId, and trailName are required.' };
   }
   const rawActivity = typeof body.activityType === 'string' ? body.activityType : 'Walk';
-  const activityType = ['Walk', 'Run', 'Hike'].includes(rawActivity) ? rawActivity : 'Walk';
+  const activityType = ['Walk', 'Run', 'Hike', 'Cycle'].includes(rawActivity) ? rawActivity : 'Walk';
 
   return {
     ok: true as const,
