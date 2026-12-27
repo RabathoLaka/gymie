@@ -1,6 +1,18 @@
 // src/db/schema.ts
-import { relations } from 'drizzle-orm';
-import { integer, pgTable, real, serial, text, timestamp } from 'drizzle-orm/pg-core';
+import { relations, sql } from 'drizzle-orm';
+import {
+  check,
+  date,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  real,
+  serial,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -19,18 +31,27 @@ export const householdProfiles = pgTable('household_profiles', {
   name: text('name').notNull(),
   goal: text('goal').notNull(),
   bloodType: text('blood_type').notNull().default('O'),
-  targetCalories: integer('target_calories').notNull().default(2450),
-  targetProtein: integer('target_protein').notNull().default(180),
-  targetCarbs: integer('target_carbs').notNull().default(260),
-  targetFats: integer('target_fats').notNull().default(75),
+  targetCalories: integer('target_calories').notNull().default(2200),
+  targetProtein: integer('target_protein').notNull().default(150),
+  targetCarbs: integer('target_carbs').notNull().default(220),
+  targetFats: integer('target_fats').notNull().default(70),
   vitalityPoints: integer('vitality_points').notNull().default(0),
   vitalityGoal: integer('vitality_goal').notNull().default(900),
   weeklyWorkouts: integer('weekly_workouts').notNull().default(0),
   weeklyKm: real('weekly_km').notNull().default(0),
   streakDays: integer('streak_days').notNull().default(0),
-  clubBranch: text('club_branch').notNull().default(''),
+  clubBranch: text('club_branch').notNull().default('Local Gym'),
   clubMemberId: text('club_member_id').notNull().default(''),
   updatedAt: timestamp('updated_at').defaultNow(),
+  targetFibre: integer('target_fibre').notNull().default(30),
+  ageYears: integer('age_years'),
+  heightCm: integer('height_cm'),
+  bodyWeightKg: real('body_weight_kg'),
+  sexOption: text('sex_option').notNull().default('unspecified'),
+  activityLevel: text('activity_level').notNull().default('moderate'),
+  experienceLevel: text('experience_level').notNull().default('beginner'),
+  equipment: text('equipment').notNull().default('full_gym'),
+  weeklyDaysTarget: integer('weekly_days_target').notNull().default(4),
 });
 
 export const workoutLogs = pgTable('workout_logs', {
@@ -66,6 +87,7 @@ export const mealLogs = pgTable('meal_logs', {
   mealSlot: text('meal_slot').notNull().default('Meal'),
   loggedDate: text('logged_date').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
+  fibreG: integer('fibre_g').notNull().default(0),
 });
 
 export const clubBookings = pgTable('club_bookings', {
@@ -141,26 +163,47 @@ export const usersRelations = relations(users, ({ many }) => ({
 }));
 
 // Isolated Firebase workspaces. A challenge membership exposes only user-selected aggregates.
-import { date, jsonb, primaryKey, uuid } from 'drizzle-orm/pg-core';
 export const accounts = pgTable('gymie_accounts', {
   uid: text('uid').primaryKey(),
   username: text('username').unique(),
   revision: integer('revision').notNull().default(0),
   snapshot: jsonb('snapshot'),
-  updatedAt: timestamp('updated_at', {withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
-export const challengeGroups = pgTable('gymie_groups', {
-  id: uuid('id').primaryKey(),
-  owner: text('owner').notNull().references(() => accounts.uid, {onDelete:'cascade'}),
-  invitation: uuid('invitation').unique(),
-  title: text('title').notNull(),
-  metric: text('metric').notNull(),
-  target: integer('target').notNull(),
-  starts: date('starts').notNull(),
-  ends: date('ends').notNull(),
-});
-export const challengeMembers = pgTable('gymie_members', {
-  groupId: uuid('group_id').notNull().references(() => challengeGroups.id, {onDelete:'cascade'}),
-  uid: text('uid').notNull().references(() => accounts.uid, {onDelete:'cascade'}),
-  alias: text('alias'), progress: real('progress'), milestone: text('milestone'),
-}, t => [primaryKey({columns:[t.groupId,t.uid]})]);
+
+export const challengeGroups = pgTable(
+  'gymie_groups',
+  {
+    id: uuid('id').primaryKey(),
+    owner: text('owner')
+      .notNull()
+      .references(() => accounts.uid, { onDelete: 'cascade' }),
+    invitation: uuid('invitation').unique(),
+    title: text('title').notNull(),
+    metric: text('metric').notNull(),
+    target: integer('target').notNull(),
+    starts: date('starts').notNull(),
+    ends: date('ends').notNull(),
+  },
+  (t) => [
+    check('gymie_groups_metric_check', sql`${t.metric} IN ('sessions','distance','recovery')`),
+    check('gymie_groups_target_check', sql`${t.target} BETWEEN 1 AND 9999`),
+    check('gymie_groups_ends_check', sql`${t.ends} >= ${t.starts}`),
+  ],
+);
+
+export const challengeMembers = pgTable(
+  'gymie_members',
+  {
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => challengeGroups.id, { onDelete: 'cascade' }),
+    uid: text('uid')
+      .notNull()
+      .references(() => accounts.uid, { onDelete: 'cascade' }),
+    alias: text('alias'),
+    progress: real('progress'),
+    milestone: text('milestone'),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.uid] })],
+);

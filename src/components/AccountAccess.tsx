@@ -9,6 +9,7 @@ import {getLocalIsoDate} from '../utils/workoutSession';
 
 const primary='min-h-12 rounded-2xl bg-blue-700 px-4 py-3 font-bold text-white disabled:opacity-60';
 const secondary='min-h-11 rounded-xl border border-slate-400 px-3 py-2 font-semibold text-slate-800 dark:text-white';
+const authSecondary='min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900';
 const field='block w-full min-w-0 min-h-12 rounded-xl border border-slate-400 bg-white px-3 py-2 text-base text-slate-950 dark:bg-slate-900 dark:text-white';
 const panel='my-5 space-y-4 rounded-3xl border border-slate-300 bg-white p-5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
 const notice='text-sm leading-6 text-slate-700 dark:text-slate-200';
@@ -38,6 +39,29 @@ function saveJson(data:unknown, filename:string) {
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
+function formatAuthError(error: any, providerLabel?: string): string {
+  switch (error?.code) {
+    case 'auth/popup-blocked':
+      return 'Allow the sign-in window or open Gymie in Safari.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in was cancelled before finishing. Try again when ready.';
+    case 'auth/operation-not-allowed':
+      return providerLabel
+        ? `${providerLabel} sign-in has not been enabled on this Firebase project yet. Enable it under Authentication → Sign-in method or use an enabled option.`
+        : 'This sign-in provider has not been enabled on this Firebase project yet. Enable it under Authentication → Sign-in method or use another sign-in option.';
+    case 'auth/unauthorized-domain':
+      return 'This preview domain is not authorised for sign-in yet. Add this host under Firebase Authentication → Settings → Authorised domains.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account with this email already exists using a different sign-in method.';
+    case 'auth/too-many-requests':
+      return 'Too many sign-in attempts. Wait a moment and try again.';
+    case 'auth/network-request-failed':
+      return 'Unable to reach the sign-in service. Check your connection and try again.';
+    default:
+      return 'Check your details or try another sign-in option.';
+  }
+}
 function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<void>;error:string}) {
   const [mode,change]=useState<'register'|'login'|'recover'>('login');
   const [message,say]=useState('');
@@ -50,13 +74,11 @@ function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<voi
     setReveal(false);
     change(page);
   };
-  const submit=async (run:()=>Promise<unknown>)=>{
+  const submit=async (run:()=>Promise<unknown>, providerLabel?:string)=>{
     setBusy(true);say('');
     try {await run();}
     catch(e:any) {
-      say(e?.code==='auth/popup-blocked' ? 'Allow the sign-in window or open Gymie in Safari.' :
-        e?.code==='auth/operation-not-allowed' ? 'This provider has not been enabled on this host.' :
-        'Check your details or try another sign-in option.');
+      say(formatAuthError(e, providerLabel));
     } finally {setBusy(false);}
   };
   const recovery=mode==='recover';
@@ -78,13 +100,13 @@ function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<voi
         <h1 id="auth-heading">{title}</h1>
       {user ? <>
         <p>{user.emailVerified?'Use an invited sign-in to access your records.':'Open the verification link we sent to '+(user.email||'your email address')+', then return here.'}</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap justify-center gap-2">
           <button className={primary} disabled={busy} onClick={()=>submit(async()=>{
             if (await reloadCurrentUser() && isCurrent(user)) await check(user);
             else say('Your email has not been verified yet.');
           })}>{user.emailVerified?'Try again':'I verified my email'}</button>
-          {!user.emailVerified&&<button className={secondary} disabled={busy} onClick={()=>submit(async()=>{await resendVerificationEmail();say('Verification link sent.');})}>Resend link</button>}
-          <button className={secondary} onClick={()=>void logOut()}>Use another account</button>
+          {!user.emailVerified&&<button className={authSecondary} disabled={busy} onClick={()=>submit(async()=>{await resendVerificationEmail();say('Verification link sent.');})}>Resend link</button>}
+          <button className={authSecondary} onClick={()=>void logOut()}>Use another account</button>
         </div>
       </>:<>
         {resetSent ? <div className="gy-auth-reset" role="status">
@@ -109,7 +131,7 @@ function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<voi
               if (password!==form.get('confirm')) return say('The passwords must match.');
               await registerWithEmail(email,password,username);
             }
-          });
+          }, 'Email and password');
         }}>
           {registering&&<label>Username
             <span><UserRound size={17} aria-hidden/><input name="username" autoComplete="username" required maxLength={24} autoCapitalize="none" spellCheck={false} placeholder="Choose a username"/></span>
@@ -136,9 +158,9 @@ function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<voi
         {!recovery&&<>
           <p className="gy-auth-divider">Or continue with</p>
           <div className="gy-providers">{(['Google','Apple','Facebook'] as const).map(provider=>
-            <button key={provider} disabled={busy} onClick={()=>submit(()=>providerLogin(provider))}>{provider}</button>)}</div>
+            <button key={provider} type="button" disabled={busy} onClick={()=>submit(()=>providerLogin(provider), provider)}>{provider}</button>)}</div>
         </>}
-        <button className="gy-switch" disabled={busy} onClick={()=>go(mode==='login'?'register':'login')}>
+        <button type="button" className="gy-switch" disabled={busy} onClick={()=>go(mode==='login'?'register':'login')}>
           {mode==='login'?<>New to Gymie? <strong>Create account</strong></>:<><ArrowLeft size={16} aria-hidden/>Back to sign in</>}
         </button>
         </>}
@@ -254,8 +276,8 @@ function PrivateGate({children}:{children:React.ReactNode}) {
     }).catch(()=>{if(live)setPhase('unavailable');});
     return ()=>{live=false;stop?.();};
   },[check]);
-  if(phase==='loading')return <p className={panel} role="status">Opening your account…</p>;
-  if(phase==='unavailable')return <main className={panel}><h1>Private sign-in is unavailable</h1><p>Check the network and this host’s account configuration. Your records are untouched.</p><button className={primary} onClick={()=>location.reload()}>Retry</button></main>;
+  if(phase==='loading')return <main className="gy-auth flex items-center justify-center px-5"><p className="rounded-3xl border border-slate-200 bg-white px-6 py-5 text-slate-900 shadow-sm" role="status">Opening your account…</p></main>;
+  if(phase==='unavailable')return <main className="gy-auth flex items-center justify-center px-5"><section className="max-w-md space-y-4 rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-sm"><div className="gy-auth-brand"><img src={BRAND_ASSETS.logo} width="44" height="44" alt=""/><span className="font-display">Gymie<span className="text-gymie-accent">.</span></span></div><h1 className="text-xl font-bold text-center">Private sign-in is unavailable</h1><p className="text-sm text-slate-600 text-center">Check the network and this host’s account configuration. Your records are untouched.</p><button className={primary+' w-full'} onClick={()=>location.reload()}>Retry</button></section></main>;
   if(phase==='ready'&&user)return <Workspace key={user.uid} user={user}>{children}</Workspace>;
   return <Login user={user} check={check} error={error}/>;
 }
