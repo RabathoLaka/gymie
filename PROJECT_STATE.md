@@ -17,3 +17,5 @@ End-to-end approval on actual phones covers Safari installation and upgrades, of
 ## Interface revision
 
 The design reference set covers only the PDF images labelled UI reference on pages 9, 33, 45, 49 and 51. Today combines the weekly date selector with one session action and a progress summary. The app groups secondary controls by task. Workouts prioritises the current set, Food uses a single logging tool at a time, Routes centres the map or current activity, and Reports leads with the selected period and an interactive chart. Account separates personal settings, preferences and connections. Keep the existing Studio service, media, data model and private environment when importing these components.
+
+The owner’s duplicated Figma kit informed the centred launch mark, welcome photograph, sign-in fields, recovery state, step indicator and reachable back and continue controls. Gymie keeps Plus Jakarta Sans, DM Sans, Lucide icons, branded photography and its own palette. The original Figma file remains available for design work. The free kit’s locked sections were excluded.

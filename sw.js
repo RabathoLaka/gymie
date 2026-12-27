@@ -1,7 +1,7 @@
 'use strict';
 importScripts('./push-sw.js');
 
-const CACHE_NAME = 'gymie-v15-650bbec3e06c';
+const CACHE_NAME = 'gymie-v15-1a148b099dc5';
 const ROOT = self.registration.scope;
 const assetURL = path => new URL(path, ROOT).href;
 const INDEX = assetURL('index.html');
@@ -22,32 +22,32 @@ const SHELL = new Set([
   "assets/apple-splash-iphone-landscape.png",
   "assets/apple-splash-ipad-portrait.png",
   "assets/apple-splash-ipad-landscape.png",
-  "assets/AccountView-B6C-_Wlg.js",
-  "assets/FuelView-DcLCXNR7.js",
-  "assets/ProgressView-CbZKDD-S.js",
-  "assets/TrailsView-CXkVJxVm.js",
-  "assets/TrainView-BnOvZ8SN.js",
+  "assets/AccountView-BjfaDohZ.js",
+  "assets/FuelView-BhkEezY1.js",
+  "assets/ProgressView-BMuZrB4t.js",
+  "assets/TrailsView-CuxrGuPZ.js",
   "assets/TrainView-HPSEOE00.css",
-  "assets/app-DSdidmMB.css",
-  "assets/calculator-R5RkkuXP.js",
-  "assets/circle-check-DQavA8tF.js",
+  "assets/TrainView-eQD2-z5P.js",
+  "assets/app-BcHUjRmy.css",
+  "assets/calculator-CU1Vvhof.js",
+  "assets/circle-check-UYtdzlgO.js",
   "assets/dm-sans-latin-wght-normal-Xz1IZZA0.woff2",
-  "assets/drag-measure-Ckb1rND_.js",
+  "assets/drag-measure-DQ0MAnvb.js",
   "assets/esm-CBwkKv0h.js",
-  "assets/footprints-PcFdLlwO.js",
-  "assets/gymie-DCD9lYsg.js",
-  "assets/info-CxR1IamY.js",
-  "assets/layout-fetched-B6IJN90_.js",
-  "assets/lock-CjY6i7CH.js",
-  "assets/measure-c9MLK81I.js",
-  "assets/minus-DMqcHWDt.js",
+  "assets/footprints-C-M6IDuM.js",
+  "assets/gymie-DpPcM5XB.js",
+  "assets/info-CFd1FzdU.js",
+  "assets/layout-fetched-DSROi0jE.js",
+  "assets/lock-BgKeYCaA.js",
+  "assets/measure-BczEUceN.js",
+  "assets/minus-BtTPM76x.js",
   "assets/plus-jakarta-sans-latin-wght-normal-eXO_dkmS.woff2",
   "assets/rolldown-runtime-Dl_DZoUm.js",
-  "assets/scale-C6hym76c.js",
-  "assets/shuffle-c5s_aBp7.js",
-  "assets/sun-DmGwrm6q.js",
-  "assets/triangle-alert-qsFZpTtT.js",
-  "assets/users-DDNWGHn-.js",
+  "assets/scale-CAQBXJNN.js",
+  "assets/shuffle-BLg-NRoV.js",
+  "assets/sun-BjEec4GY.js",
+  "assets/triangle-alert-bUIYP_6o.js",
+  "assets/users-Bg3PixBp.js",
   "assets/web-rToEEa6h.js"
 ].map(assetURL));
 const VIDEOS = new Set(`

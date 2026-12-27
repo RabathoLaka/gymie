@@ -1,3 +1,5 @@
+import { ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, MailCheck, UserRound } from 'lucide-react';
+import { BRAND_ASSETS } from '../data/gymieData';
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import type {User} from 'firebase/auth';
 import {auth,authFetch,connectHousehold,logOut,observeUser,providerLogin,registerWithEmail,reloadCurrentUser,requestPasswordReset,resendVerificationEmail,signInWithEmail} from '../lib/firebase';
@@ -40,6 +42,14 @@ function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<voi
   const [mode,change]=useState<'register'|'login'|'recover'>('login');
   const [message,say]=useState('');
   const [busy,setBusy]=useState(false);
+  const [reveal, setReveal]=useState(false);
+  const [resetSent, setResetSent]=useState(false);
+  const go=(page:typeof mode)=>{
+    say('');
+    setResetSent(false);
+    setReveal(false);
+    change(page);
+  };
   const submit=async (run:()=>Promise<unknown>)=>{
     setBusy(true);say('');
     try {await run();}
@@ -49,10 +59,23 @@ function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<voi
         'Check your details or try another sign-in option.');
     } finally {setBusy(false);}
   };
-  return <main className="mx-auto max-w-md px-5 py-10">
-    <h1 className="font-display text-4xl font-bold">Gymie</h1>
-    <section className={panel}>
-      <h2 className="text-2xl font-bold">{user ? user.emailVerified?'Account access':'Check your inbox':mode==='register'?'Create your account':mode==='recover'?'Reset your password':'Welcome back'}</h2>
+  const recovery=mode==='recover';
+  const registering=mode==='register';
+  const title=user?(user.emailVerified?'Account access':'Check your inbox'):
+    registering?'Create your account':recovery?(resetSent?'Check your inbox':'Reset your password'):'Welcome back';
+  return <main className="gy-auth">
+    <div className="gy-auth-frame">
+      <div className="gy-auth-picture" aria-hidden="true">
+        <img src={BRAND_ASSETS.virtualStudio} alt="" fetchPriority="high" />
+      </div>
+      <section className="gy-auth-sheet" aria-labelledby="auth-heading">
+        <div className="gy-auth-brand">
+          {recovery || user && !user.emailVerified ?
+            <span>{resetSent || user ? <MailCheck size={38}/> : <LockKeyhole size={36}/>}</span>
+            : <img src={BRAND_ASSETS.logo} width="48" height="48" alt=""/>}
+          <span className="font-display">Gymie<span className="text-gymie-accent">.</span></span>
+        </div>
+        <h1 id="auth-heading">{title}</h1>
       {user ? <>
         <p>{user.emailVerified?'Use an invited sign-in to access your records.':'Open the verification link we sent to '+(user.email||'your email address')+', then return here.'}</p>
         <div className="flex flex-wrap gap-2">
@@ -64,37 +87,65 @@ function Login({user,check,error}:{user:User|null;check:(user:User)=>Promise<voi
           <button className={secondary} onClick={()=>void logOut()}>Use another account</button>
         </div>
       </>:<>
-        <p className={notice}>Private access for invited accounts. Your records stay on this device until you turn on sync.</p>
-        <form className="space-y-3" onSubmit={e=>{
+        {resetSent ? <div className="gy-auth-reset" role="status">
+          <p>If this email is registered, we sent a link to reset your password.</p>
+          <button className="gy-auth-submit" onClick={()=>go('login')}>Back to sign in <ArrowRight size={18}/></button>
+          <button type="button" onClick={()=>go('recover')}>Use another email</button>
+        </div> : <>
+        <p className="gy-auth-intro">{recovery?'Enter your email to receive a reset link.':
+          'Use an invited account. Sync stays off until you choose to share your records.'}</p>
+        <form key={mode} onSubmit={e=>{
           e.preventDefault();
           const form=new FormData(e.currentTarget);
           const email=String(form.get('email')).trim(),password=String(form.get('password')||'');
           void submit(async()=>{
             if(mode==='recover'){
               await requestPasswordReset(email);
-              say('Check your inbox for a password reset link if this address is registered.');
+              setResetSent(true);
             } else if(mode==='login') await signInWithEmail(email,password);
             else {
               const username=String(form.get('username')||'').trim().toLowerCase();
               if(!usernamePattern.test(username)) return say('Use 3 to 24 letters, digits or underscores. Start with a letter or digit.');
+              if (password!==form.get('confirm')) return say('The passwords must match.');
               await registerWithEmail(email,password,username);
             }
           });
         }}>
-          {mode==='register'&&<label className="block">Username<input className={field} name="username" autoComplete="username" required maxLength={24} autoCapitalize="none"/></label>}
-          <label className="block">{mode==='login'?'Email or username':'Invited email address'}<input className={field} name="email" type={mode==='login'?'text':'email'} autoComplete={mode==='login'?'username':'email'} autoCapitalize="none" required/></label>
-          {mode!=='recover'&&<label className="block">Password<input className={field} name="password" type="password" minLength={mode==='register'?8:1} autoComplete={mode==='register'?'new-password':'current-password'} required/></label>}
-          <button className={primary+' w-full'} disabled={busy}>{mode==='recover'?'Send reset link':mode==='register'?'Register and verify':'Sign in'}</button>
+          {registering&&<label>Username
+            <span><UserRound size={17} aria-hidden/><input name="username" autoComplete="username" required maxLength={24} autoCapitalize="none" spellCheck={false} placeholder="Choose a username"/></span>
+          </label>}
+          <label>{mode==='login'?'Email or username':registering?'Invited email address':'Email address'}
+            <span><Mail size={17} aria-hidden/><input name="email" type={mode==='login'?'text':'email'} autoComplete={mode==='login'?'username':'email'} autoCapitalize="none" spellCheck={false} required/></span>
+          </label>
+          {!recovery&&<label>Password
+            <span><LockKeyhole size={17} aria-hidden/>
+              <input name="password" type={reveal?'text':'password'} minLength={registering?8:1} autoComplete={registering?'new-password':'current-password'} placeholder={registering?'At least 8 characters':undefined} required/>
+            </span>
+          </label>}
+          {registering&&<label>Confirm password<span><LockKeyhole size={17} aria-hidden/><input name="confirm" type={reveal?'text':'password'} autoComplete="new-password" required/></span></label>}
+          {!recovery&&<div className="gy-auth-options">
+            <button type="button" aria-pressed={reveal} onClick={()=>setReveal(v=>!v)}>
+              {reveal?<EyeOff size={16} aria-hidden/>:<Eye size={16} aria-hidden/>}{reveal?'Hide':'Show'} password
+            </button>
+            {!registering&&<button type="button" disabled={busy} onClick={()=>go('recover')}>Forgot password?</button>}
+          </div>}
+          <button type="submit" className="gy-auth-submit" disabled={busy}>
+            {recovery?'Send reset link':registering?'Register and verify':'Sign in'} <ArrowRight size={18} aria-hidden/>
+          </button>
         </form>
-        {mode!=='recover'&&<div className="grid gap-2">{(['Google','Apple','Facebook'] as const).map(provider=>
-          <button key={provider} className={secondary} disabled={busy} onClick={()=>submit(()=>providerLogin(provider))}>Continue with {provider}</button>)}</div>}
-        <div className="flex flex-wrap gap-2">
-          <button className={secondary} onClick={()=>{say('');change(mode==='login'?'register':'login');}}>{mode==='login'?'Create account':'Back to sign in'}</button>
-          {mode==='login'&&<button className={secondary} onClick={()=>change('recover')}>Forgot password?</button>}
-        </div>
+        {!recovery&&<>
+          <p className="gy-auth-divider">Or continue with</p>
+          <div className="gy-providers">{(['Google','Apple','Facebook'] as const).map(provider=>
+            <button key={provider} disabled={busy} onClick={()=>submit(()=>providerLogin(provider))}>{provider}</button>)}</div>
+        </>}
+        <button className="gy-switch" disabled={busy} onClick={()=>go(mode==='login'?'register':'login')}>
+          {mode==='login'?<>New to Gymie? <strong>Create account</strong></>:<><ArrowLeft size={16} aria-hidden/>Back to sign in</>}
+        </button>
+        </>}
       </>}
-      <p role="status">{busy?'Please wait…':message||error}</p>
-    </section>
+      <p className="gy-auth-status" role="status">{busy?'Please wait…':message||error}</p>
+      </section>
+    </div>
   </main>;
 }
 const SyncContext=createContext({owner:null as User|null,message:'',sync:async()=>{},allow:(_enabled:boolean)=>{},enabled:false});

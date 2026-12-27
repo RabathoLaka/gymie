@@ -245,21 +245,19 @@ function PersonalSetup({profiles,initialProfileKey,hasExistingPlan=true,onSaveSe
 
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();onClose();}} aria-labelledby="setup-heading"
       className="fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-full overflow-hidden bg-[#F8FAFC] p-0 text-slate-950 backdrop:bg-slate-950/50 dark:bg-[#0B1120] dark:text-white">
-    <form onSubmit={next} className="mx-auto flex h-full w-full max-w-xl flex-col">
+    <form onSubmit={next} className="gy-setup mx-auto flex h-full w-full max-w-xl flex-col">
       <header className="px-4 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
         <div className="flex items-center justify-between gap-2">
-          {step>0&&<button type="button" className="grid size-11 shrink-0 place-items-center rounded-full border" onClick={()=>patch({step:step-1})} aria-label="Previous step"><ArrowLeft size={18}/></button>}
           <h2 id="setup-heading" tabIndex={-1} ref={heading} className="flex-1 text-sm font-semibold focus:outline-none">Step {step+1} of {steps.length} · {steps[step].title}</h2>
           <button type="button" onClick={onClose} className="inline-flex min-h-11 items-center gap-1 px-2 text-sm font-semibold">Later<X aria-hidden size={16}/></button>
         </div>
-        <div className="my-2 flex gap-1" aria-hidden>{steps.map((s,i)=><span key={s.title} className={'h-1 flex-1 rounded '+(i<=step?'bg-blue-600':'bg-slate-200 dark:bg-slate-700')}/>)}</div>
       </header>
       <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5">
         <motion.div key={step} className="space-y-4" initial={{opacity:0,x:12}} animate={{opacity:1,x:0}} transition={SCREEN_SPRING_TRANSITION}>
-          <div aria-hidden><Illustration className="h-[clamp(4rem,15dvh,8rem)] w-full"/></div>
+          <div className="gy-setup-art" aria-hidden><Illustration className="h-[clamp(4rem,15dvh,8rem)] w-full"/></div>
           {step===0&&<>
             <h3 className="font-display text-3xl font-extrabold">Welcome to Gymie</h3>
-            <p className={hint}>Your details help estimate energy use and personalise your plan. Choose Later to use Gymie without estimates. Resume setup in Account.</p>
+            <p className={hint}>We use your details to tailor your plan. Choose Later to skip estimates and finish in Account.</p>
             <div className="grid min-w-0 grid-cols-2 gap-3 text-sm font-semibold">
               <label className="col-span-2">Display name<input id="onb-name" className={field} autoComplete="nickname" maxLength={40} required pattern=".*\S.*" value={d.name} onChange={e=>patch({name:e.target.value})}/></label>
               <label>Age in years<input id="onb-age" className={field} required type="number" inputMode="numeric" placeholder="13–105" min={13} max={105} step={1} value={d.ageInput} onChange={e=>patch({ageInput:e.target.value})}/></label>
@@ -314,7 +312,13 @@ function PersonalSetup({profiles,initialProfileKey,hasExistingPlan=true,onSaveSe
       </div>
       <footer className="border-t border-slate-200 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] dark:border-slate-700">
         {error&&<p role="alert" className="mb-2 text-sm font-semibold text-red-700 dark:text-red-300">{error}</p>}
-        <button type="submit" className="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 text-base font-bold text-white">{step===4?'Save and open Gymie':'Continue'}<ArrowRight size={18} aria-hidden/></button>
+        <div className="gy-setup-steps" aria-hidden="true">
+          {steps.map((s,i)=><span key={s.title} data-active={i===step} data-done={i<step}/>)}
+        </div>
+        <div className="gy-setup-actions">
+          {step>0&&<button type="button" className="gy-setup-back" onClick={()=>patch({step:step-1})} aria-label="Previous step"><ArrowLeft size={20}/></button>}
+          <button type="submit">{step===4?'Save and open Gymie':'Continue'}<ArrowRight size={19} aria-hidden/></button>
+        </div>
       </footer>
     </form>
   </dialog>;
