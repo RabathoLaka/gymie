@@ -45,7 +45,7 @@ import type {
   TrailSession,
   WorkoutPlanDay,
 } from './types/gymie';
-import { auth } from './lib/firebase';
+import { getActiveUser } from './lib/firebase';
 import {
   applyAppPreferencesToDocument,
   loadAppPreferences,
@@ -88,8 +88,12 @@ import {
   type CoachProposedAction,
 } from './utils/coachingTeam';
 import {
+  buildTabSlideVariants,
   CARD_BOUNDS_SPRING,
+  D3_SETTLE_EASE,
+  getTabTransitionDirection,
   PLAYFUL_SPRING,
+  SCREEN_SPRING_TRANSITION,
   TACTILE_SPRING,
 } from './utils/screenTransitions';
 import { triggerGymHaptic } from './utils/mobileFloorControls';
@@ -141,9 +145,9 @@ function buildStarterChallenges(): ChallengeItem[] {
       endDate: end,
       createdByKey: 'male',
       participantKeys: ['male', 'female'],
-      shareOptInKeys: [],
+      shareOptInKeys: ['male', 'female'],
       rewardBadge: 'Consistency Champion',
-      isShared: false,
+      isShared: true,
     },
     {
       id: 'ch-routes-distance',
@@ -154,10 +158,10 @@ function buildStarterChallenges(): ChallengeItem[] {
       startDate: start,
       endDate: end,
       createdByKey: 'male',
-      participantKeys: ['male'],
-      shareOptInKeys: [],
+      participantKeys: ['male', 'female'],
+      shareOptInKeys: ['male', 'female'],
       rewardBadge: 'Trail Pathfinder',
-      isShared: false,
+      isShared: true,
     },
   ];
 }
@@ -291,6 +295,7 @@ function Gymie() {
     const tab = new URLSearchParams(location.search).get('open') || location.hash.slice(1).split('/')[0] || loadJson<string>('gymie_last_tab', 'home');
     return ['home','train','progress','account','fuel','trails'].includes(tab) ? tab as AppTab : 'home';
   });
+  const [tabDirection, setTabDirection] = useState<1 | -1 | 0>(0);
   const [routesVisited,setRoutesVisited]=useState(activeTab==='trails');
   useEffect(()=>{if(activeTab==='trails') setRoutesVisited(true)},[activeTab]);
   const [detail,setDetail] = useState<string>();
@@ -310,6 +315,7 @@ function Gymie() {
     }
     setActiveTabState((prev) => {
       if (prev === nextTab) return prev;
+      setTabDirection(getTabTransitionDirection(prev, nextTab));
       triggerGymHaptic('tap');
       return nextTab;
     });
@@ -395,8 +401,11 @@ function Gymie() {
   const [coachSheetOpen, setCoachSheetOpen] = useState(false);
   const [coachSheetTab, setCoachSheetTab] = useState<CoachSheetTab>('chat');
 
-  // AccountGate owns authentication. Workspace persists revisions per Firebase UID.
-  const cloudUser=auth?.currentUser?.emailVerified ? {email:auth.currentUser.email||'',displayName:auth.currentUser.displayName||'Member'}:null;
+  // AccountGate owns authentication. Workspace persists revisions per UID.
+  const activeAuthUser = getActiveUser();
+  const cloudUser = activeAuthUser?.emailVerified
+    ? { email: activeAuthUser.email || '', displayName: activeAuthUser.displayName || 'Member' }
+    : null;
   const householdAccess = {mode:'local_only' as const,allowedProfileKeys:[...PROFILE_KEY_SLOTS]};
   const activeDraftRef = useRef(activeDraft);
   activeDraftRef.current = activeDraft;
@@ -480,10 +489,11 @@ function Gymie() {
     history.replaceState({...history.state,gymieTab:activeTab},'');
     try {localStorage.setItem('gymie_last_tab',JSON.stringify(activeTab))} catch {}
     const onBack = (event:PopStateEvent) => {
-      const next = event.state?.gymieTab || 'home';
+      const next = (event.state?.gymieTab || 'home') as AppTab;
       scrolls.current[activeTab]=window.scrollY;
       setCoachSheetOpen(false);
       setRecordId(undefined);
+      setTabDirection(getTabTransitionDirection(activeTab, next));
       setActiveTabState(next);
     };
     window.addEventListener('popstate',onBack);
@@ -1641,11 +1651,20 @@ function Gymie() {
         tabIndex={-1}
         className={`mx-auto max-w-7xl px-4 pt-4 focus:outline-none sm:px-6 lg:px-8 lg:pt-7 ${
           activeTab === 'train' && hasActiveDraftForProfile
-            ? 'pb-[calc(11rem+env(safe-area-inset-bottom,0px))] md:pb-32'
+            ? 'pb-[calc(15rem+env(safe-area-inset-bottom,0px))] md:pb-44'
             : 'pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-12'
         }`}
       >
-        <div key={activeTab} className="gymie-view">
+        <AnimatePresence mode="wait" initial={false} custom={tabDirection}>
+          {activeTab !== 'trails' && (
+            <motion.div
+              key={activeTab}
+              custom={tabDirection}
+              variants={buildTabSlideVariants(tabDirection)}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+            >
             {activeTab === 'home' && (
               <HomeView
                 dailyTraining={canWriteActiveProfile && <DailyTraining key={activeProfileKey} profile={activeProfile} exercises={allExercises} day={weeklyPlan[selectedDayIdx]} onStart={handleStartSession}/>}
@@ -1825,8 +1844,16 @@ function Gymie() {
               />
               </>
             )}
-        </div>
-        {(routesVisited || activeTab==='trails') && <div hidden={activeTab!=='trails'}>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {(routesVisited || activeTab==='trails') && (
+          <motion.div
+            hidden={activeTab!=='trails'}
+            initial={false}
+            animate={activeTab === 'trails' ? { opacity: 1, x: 0, y: 0 } : { opacity: 0, x: tabDirection * -14, y: 4 }}
+            transition={{ ...SCREEN_SPRING_TRANSITION, opacity: { duration: 0.2, ease: D3_SETTLE_EASE } }}
+          >
               <TrailsView key={activeProfileKey} recordId={recordId} onOpenCoach={()=>handleOpenCoachTeam()} onOpenReports={()=>setActiveTab('progress')}
                 profile={activeProfile}
                 trailSessions={trailSessions}
@@ -1835,7 +1862,8 @@ function Gymie() {
                 regionHint={regionHint}
                 theme={theme}
               />
-</div>}
+          </motion.div>
+        )}
         <section className="account-connections" hidden={activeTab!=='account'}>
           <h2>Connections</h2>
           <div className="account-list">

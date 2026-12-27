@@ -107,3 +107,6 @@ export async function authFetch(input:string, init:RequestInit = {}): Promise<Re
   if (typeof init.body === 'string') headers.set('Content-Type','application/json');
   return fetch(input, {...init, headers, redirect:'error', cache:'no-store'});
 }
+
+export type GymieUser = User;
+export function getActiveUser() { return auth?.currentUser ?? null; }

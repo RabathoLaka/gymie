@@ -1,6 +1,7 @@
 import { loadAppPreferences } from '../utils/appPreferences';
 import React, { useMemo, useState } from 'react';
 import { Captions, Play, Youtube } from 'lucide-react';
+import { BRAND_ASSETS } from '../data/gymieData';
 import {
   buildPrivacyEnhancedYouTubeEmbedUrl,
   CURATED_YOUTUBE_PLAYLISTS,
@@ -9,10 +10,13 @@ import {
 
 interface YouTubePlaylistSectionProps {
   captionsDefaultOn?: boolean;
+  defaultCategory?: 'all' | CuratedYouTubeVideo['category'];
+  heading?: string;
 }
 
 const CATEGORY_TABS: Array<{ id: 'all' | CuratedYouTubeVideo['category']; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'nutrition', label: 'Food & Prep' },
   { id: 'warm-up', label: 'Warm-Up' },
   { id: 'strength', label: 'Strength' },
   { id: 'mobility', label: 'Mobility' },
@@ -20,12 +24,27 @@ const CATEGORY_TABS: Array<{ id: 'all' | CuratedYouTubeVideo['category']; label:
   { id: 'cardio', label: 'Cardio' },
 ];
 
+function posterForCategory(cat: CuratedYouTubeVideo['category']): string {
+  if (cat === 'nutrition') return BRAND_ASSETS.smoothiesKitchen;
+  if (cat === 'cardio') return BRAND_ASSETS.jhbTrails;
+  return BRAND_ASSETS.virtualStudio;
+}
+
 export const YouTubePlaylistSection: React.FC<YouTubePlaylistSectionProps> = ({
   captionsDefaultOn = loadAppPreferences().closedCaptionsEnabled,
+  defaultCategory = 'all',
+  heading = 'Guided Warm-Ups, Strength, Food & Recovery',
 }) => {
   const [loaded, setLoaded] = useState(false);
-  const [category, setCategory] = useState<'all' | CuratedYouTubeVideo['category']>('all');
-  const [activeVideoId, setActiveVideoId] = useState<string>(CURATED_YOUTUBE_PLAYLISTS[0].id);
+  const [category, setCategory] = useState<'all' | CuratedYouTubeVideo['category']>(defaultCategory);
+  const initialVideo = useMemo(
+    () =>
+      defaultCategory === 'all'
+        ? CURATED_YOUTUBE_PLAYLISTS[0]
+        : CURATED_YOUTUBE_PLAYLISTS.find((v) => v.category === defaultCategory) ?? CURATED_YOUTUBE_PLAYLISTS[0],
+    [defaultCategory],
+  );
+  const [activeVideoId, setActiveVideoId] = useState<string>(initialVideo.id);
   const [captionsOn, setCaptionsOn] = useState(captionsDefaultOn);
 
   const filtered = useMemo(
@@ -41,17 +60,17 @@ export const YouTubePlaylistSection: React.FC<YouTubePlaylistSectionProps> = ({
 
   return (
     <section
-      aria-label="Curated workout and recovery YouTube playlists"
+      aria-label="Curated workout, food and recovery video playlists"
       className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400">
             <Youtube className="h-4 w-4" />
-            <span>Curated Video Playlists</span>
+            <span>Curated Video Guides</span>
           </p>
           <h2 className="mt-0.5 font-display text-lg font-extrabold text-slate-900 sm:text-xl dark:text-white">
-            Guided Warm-Ups, Strength, Mobility &amp; Recovery
+            {heading}
           </h2>
         </div>
 
@@ -97,19 +116,42 @@ export const YouTubePlaylistSection: React.FC<YouTubePlaylistSectionProps> = ({
         ))}
       </div>
 
-      {/* Official Embedded Privacy-Enhanced YouTube Player */}
+      {/* Official Embedded Privacy-Enhanced YouTube Player with Photographic Poster Preview */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-2.5 lg:col-span-7">
-          <div className="aspect-video w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 dark:border-slate-800">
-            {!loaded ? <button className="flex h-full w-full items-center justify-center gap-2 p-4 font-semibold text-white" onClick={()=>setLoaded(true)} type="button"><Play size={18}/>Load YouTube player</button> : <iframe referrerPolicy="strict-origin-when-cross-origin"
-              key={`${activeVideo.youtubeId}-${captionsOn ? 'cc1' : 'cc0'}`}
-              src={buildPrivacyEnhancedYouTubeEmbedUrl(activeVideo.youtubeId, captionsOn)}
-              title={activeVideo.title}
-              allow="encrypted-media; picture-in-picture"
-              allowFullScreen
-              loading="lazy"
-              className="h-full w-full"
-            />}
+          <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 dark:border-slate-800">
+            {!loaded ? (
+              <button
+                className="group relative flex h-full w-full items-center justify-center overflow-hidden p-4 text-left text-white"
+                onClick={() => setLoaded(true)}
+                type="button"
+              >
+                <img
+                  src={posterForCategory(activeVideo.category)}
+                  alt=""
+                  className="absolute inset-0 h-full w-full object-cover opacity-75 transition-transform duration-500 group-hover:scale-105"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-slate-950/25"
+                />
+                <span className="relative z-10 inline-flex items-center gap-2.5 rounded-full bg-blue-600/95 px-5 py-3 text-sm font-bold text-white shadow-lg ring-1 ring-white/25 transition-transform group-hover:scale-105">
+                  <Play size={18} className="fill-current" />
+                  <span>Play video guide</span>
+                </span>
+              </button>
+            ) : (
+              <iframe
+                referrerPolicy="strict-origin-when-cross-origin"
+                key={`${activeVideo.youtubeId}-${captionsOn ? 'cc1' : 'cc0'}`}
+                src={buildPrivacyEnhancedYouTubeEmbedUrl(activeVideo.youtubeId, captionsOn)}
+                title={activeVideo.title}
+                allow="encrypted-media; picture-in-picture"
+                allowFullScreen
+                loading="lazy"
+                className="h-full w-full"
+              />
+            )}
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
@@ -132,7 +174,7 @@ export const YouTubePlaylistSection: React.FC<YouTubePlaylistSectionProps> = ({
           </div>
         </div>
 
-        {/* Playlist Selector List */}
+        {/* Playlist Selector List with Visual Thumbnails */}
         <div className="space-y-2 lg:col-span-5">
           {filtered.map((vid) => {
             const selected = vid.id === activeVideo.id;
@@ -140,23 +182,31 @@ export const YouTubePlaylistSection: React.FC<YouTubePlaylistSectionProps> = ({
               <button
                 key={vid.id}
                 type="button"
-                onClick={() => setActiveVideoId(vid.id)}
-                className={`flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition-all ${
+                onClick={() => {
+                  setActiveVideoId(vid.id);
+                  setLoaded(true);
+                }}
+                className={`flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition-all ${
                   selected
                     ? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/40'
                     : 'border-slate-200 bg-slate-50/60 hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900/50'
                 }`}
               >
-                <span
-                  className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                    selected
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                  }`}
-                >
-                  <Play className="h-3.5 w-3.5" />
-                </span>
-                <div className="min-w-0">
+                <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-xl bg-slate-900">
+                  <img
+                    src={posterForCategory(vid.category)}
+                    alt=""
+                    className="h-full w-full object-cover opacity-80"
+                  />
+                  <span
+                    className={`absolute inset-0 flex items-center justify-center ${
+                      selected ? 'bg-blue-600/45 text-white' : 'bg-slate-950/35 text-white'
+                    }`}
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-extrabold text-slate-900 dark:text-white">{vid.title}</p>
                   <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     {vid.channel} · {vid.durationLabel} · {vid.category}

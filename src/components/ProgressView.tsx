@@ -1,3 +1,4 @@
+import { HouseholdFeed } from './HouseholdFeed';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
@@ -761,6 +762,44 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
   return (
     <div className="space-y-4">
+      <section
+        aria-label="Reports and community overview"
+        className="relative isolate overflow-hidden rounded-3xl bg-slate-950 text-white shadow-sm"
+      >
+        <img
+          src={BRAND_ASSETS.communityWall}
+          alt="Training group progress and workout highlights"
+          className="absolute inset-0 -z-20 h-full w-full object-cover object-center"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 bg-gradient-to-r from-slate-950/90 via-slate-950/65 to-slate-950/35"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
+              Progress &amp; Insights
+            </p>
+            <h1 className="mt-0.5 font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              {activeProfile.name}’s Reports
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-200 sm:text-sm">
+              {activeProfile.goal} · {activeProfile.weeklyWorkouts} sessions this week · {activeProfile.streakDays}-day streak
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRecapOpen(true)}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-xs font-extrabold text-blue-700 shadow-sm hover:bg-blue-50"
+          >
+            <Share2 className="size-3.5" />
+            <span>Share Wrapped</span>
+          </button>
+        </div>
+      </section>
+
+      <HouseholdFeed/>
+
       {/* UNIFIED HEALTH, FITNESS & NUTRITION REPORT (§06, §08, §31, §40) */}
       <UnifiedHealthReportPanel
         profile={activeProfile}

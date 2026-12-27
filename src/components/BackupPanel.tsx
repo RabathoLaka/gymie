@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {auth} from '../lib/firebase';
+import {getActiveUser} from '../lib/firebase';
 import {accountStorage as localStorage, privateBuild} from '../utils/accountStorage';
 import {exportGymieBackup, importGymieBackup, recoverLegacyRoute} from '../utils/v13Import';
 
@@ -7,10 +7,11 @@ export function BackupPanel({signedIn}:{signedIn:boolean}) {
   const [message,status]=useState('');
   const button='inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold border border-blue-600 text-blue-700 dark:text-blue-300 cursor-pointer';
   // Capture the authenticated owner before opening a file picker or reading a large backup.
-  const owner=auth?.currentUser?.uid;
+  const owner=getActiveUser()?.uid;
   function checkAccess(importing=false) {
-    if(privateBuild && (!owner || auth?.currentUser?.uid!==owner || !auth?.currentUser?.emailVerified))
-      throw new Error('Sign in again to access your private records.');
+    const active = getActiveUser();
+    if(privateBuild && (!owner || active?.uid!==owner || !active?.emailVerified))
+      throw new Error('Sign in again to access your records.');
     if(importing && ((privateBuild && localStorage.getItem('sync')==='yes') || (!privateBuild && signedIn)))
       throw new Error('Pause cloud sync before importing. You can review your records here before enabling it again.');
   }

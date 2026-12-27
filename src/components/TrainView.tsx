@@ -34,7 +34,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Settings2,
   ShieldCheck,
   Shuffle,
   Sparkles,
@@ -107,13 +106,20 @@ import {
   type PlateKeypadMode,
 } from '../utils/mobileFloorControls';
 import {
+  buildSceneRevealVariants,
+  buildUpwardMenuVariants,
   CARD_BOUNDS_SPRING,
+  D3_PRESS_TRANSITION,
+  D3_SETTLE_EASE,
   SHEET_BACKDROP_TRANSITION,
   SHEET_SPRING_TRANSITION,
+  STAGGER_CONTAINER_VARIANTS,
+  STAGGER_ITEM_VARIANTS,
   TACTILE_SPRING,
 } from '../utils/screenTransitions';
 import { ExerciseFormModal } from './ExerciseFormModal';
 import { ExerciseMotionVisual } from './ExerciseMotionVisual';
+import { CollapsibleSection, RollingLabel } from './MotionPrimitives';
 import { MusicBar } from './MusicBar';
 import { PlateKeypadSheet } from './PlateKeypadSheet';
 
@@ -201,7 +207,6 @@ export const TrainView: React.FC<TrainViewProps> = ({
   const [showPlayer, setShowPlayer] = useState(Boolean(activeDraft));
   const [review,setReview] = useState<'finish'|'discard'|null>(null);
   const [poseOpen,setPoseOpen] = useState(false);
-  const [demoOpen, setDemoOpen] = useState(false);
   const prefsKey=EXERCISE_REST_PREFS_KEY+'_'+profile.profileKey;
   const lastDraftStartedAtRef = useRef<number | null>(activeDraft?.startedAtMs ?? null);
   const [storyThemeIdx, setStoryThemeIdx] = useState(0);
@@ -258,10 +263,8 @@ export const TrainView: React.FC<TrainViewProps> = ({
     previousHint?: string;
   } | null>(null);
 
-  // Machine setup is available alongside the demonstration.
-  const [expandedSetupExIds, setExpandedSetupExIds] = useState<Set<string>>(() => new Set());
-
-  // Top-bar compact '...' floor menu, per-exercise notes, and coach/physio banners
+  // Consolidated dock '...' floor menu, per-exercise notes, floating undo toast, and coach/physio banners
+  const [undoToastVisible, setUndoToastVisible] = useState(false);
   const [floorMenuOpen, setFloorMenuOpen] = useState(false);
   const [noteEditorOpen, setNoteEditorOpen] = useState(false);
   const [exerciseNotesByExId, setExerciseNotesByExId] = useState<Record<string, string>>({});
@@ -338,6 +341,26 @@ export const TrainView: React.FC<TrainViewProps> = ({
     activeDraft && activeDraft.profileKey === profile.profileKey ? activeDraft : null;
   const scheduledDay = weeklyPlan[selectedDayIdx] ?? weeklyPlan[0];
 
+  // Auto-dismiss transient floating notifications so they inform and glide away cleanly
+  useEffect(() => {
+    if (!statusNotice) return;
+    const timer = window.setTimeout(() => setStatusNotice(null), 3800);
+    return () => window.clearTimeout(timer);
+  }, [statusNotice]);
+
+  const undoStampKey = draftMatchesProfile?.lastUndo
+    ? `${draftMatchesProfile.lastUndo.label}-${draftMatchesProfile.updatedAtMs}`
+    : null;
+  useEffect(() => {
+    if (!undoStampKey) {
+      setUndoToastVisible(false);
+      return;
+    }
+    setUndoToastVisible(true);
+    const timer = window.setTimeout(() => setUndoToastVisible(false), 4500);
+    return () => window.clearTimeout(timer);
+  }, [undoStampKey]);
+
   useEffect(() => {
     const nextStartedAt = activeDraft?.startedAtMs ?? null;
     if (nextStartedAt !== null && nextStartedAt !== lastDraftStartedAtRef.current) {
@@ -355,7 +378,6 @@ export const TrainView: React.FC<TrainViewProps> = ({
 
   const playerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setDemoOpen(false);
     if (showPlayer && currentExercise && subTab === 'player') {
       playerRef.current?.scrollIntoView({ block: 'start' });
     }
@@ -1103,7 +1125,6 @@ export const TrainView: React.FC<TrainViewProps> = ({
   const leadMovement = (day: WorkoutPlanDay) =>
     day.exerciseIds.map(id => exercises.find(item => item.id === id)).find(Boolean) ?? exercisesWithCodexFirst[0];
   const featuredMovement = currentExercise ?? leadMovement(scheduledDay);
-  const otherDays = weeklyPlan.filter(day => draftMatchesProfile || day.dayIndex !== scheduledDay.dayIndex);
   const subNavBar = (
     <nav aria-label="Train sections" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-200 dark:border-slate-800">
       {([
@@ -1111,22 +1132,37 @@ export const TrainView: React.FC<TrainViewProps> = ({
         ['classes', 'Studio Classes'],
         ['library', 'Library'],
         ['recovery', 'Recovery'],
-      ] as const).map(([key, label]) => (
-        <button key={key} type="button"
-          aria-current={subTab === key && (key !== 'player' || routineTab === 'my') ? 'page' : undefined}
-          onClick={() => {
-            setSubTab(key);
-            if (key === 'player') {
-              setShowPlayer(false);
-              setRoutineTab('my');
-            }
-          }}
-          className="min-h-11 border-b-2 border-transparent text-xs font-bold text-slate-600 hover:text-blue-700 aria-[current=page]:border-blue-600 aria-[current=page]:text-blue-700 sm:text-sm dark:text-slate-300 dark:hover:text-blue-300 dark:aria-[current=page]:text-blue-300"
-        >
-          {label}
-        </button>
-      ))}
-      <button type="button"
+      ] as const).map(([key, label]) => {
+        const active = subTab === key && (key !== 'player' || routineTab === 'my');
+        return (
+          <motion.button key={key} type="button"
+            whileTap={{ scale: 0.96 }}
+            transition={D3_PRESS_TRANSITION}
+            aria-current={active ? 'page' : undefined}
+            onClick={() => {
+              setSubTab(key);
+              if (key === 'player') {
+                setShowPlayer(false);
+                setRoutineTab('my');
+              }
+            }}
+            className="relative min-h-11 text-xs font-bold text-slate-600 transition-colors hover:text-blue-700 aria-[current=page]:text-blue-700 sm:text-sm dark:text-slate-300 dark:hover:text-blue-300 dark:aria-[current=page]:text-blue-300"
+          >
+            {label}
+            {active && (
+              <motion.span
+                layoutId="train-subtab-indicator"
+                transition={CARD_BOUNDS_SPRING}
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-blue-600 dark:bg-blue-400"
+              />
+            )}
+          </motion.button>
+        );
+      })}
+      <motion.button type="button"
+        whileTap={{ scale: 0.96 }}
+        transition={D3_PRESS_TRANSITION}
         aria-current={subTab === 'player' && routineTab === 'discover' ? 'page' : undefined}
         onClick={() => {
           setSubTab('player');
@@ -1137,7 +1173,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
       >
         <Sparkles aria-hidden="true" className="size-4" />
         {subTab === 'player' && routineTab === 'discover' ? 'Back to My Routines' : 'Discover'}
-      </button>
+      </motion.button>
       {(subTab !== 'player' || routineTab === 'discover') && <details className="relative">
         <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold sm:text-sm">Quick start</summary>
         <div className="flex flex-wrap gap-x-4">
@@ -1149,34 +1185,95 @@ export const TrainView: React.FC<TrainViewProps> = ({
   );
 
   return (
-    <div className={showPlayer && subTab === 'player' ? 'space-y-4 pb-36' : 'space-y-5'}>
+    <div className={showPlayer && subTab === 'player' ? 'space-y-4 pb-52 sm:pb-48' : 'space-y-5'}>
       <div role="status" className="sr-only">{draftMatchesProfile && (setCount(progress.completedSets)+' complete. '+(draftMatchesProfile.pausedAtMs!==null?'Paused.':restSecondsLeft?'Resting.':'Training.'))}</div>
       {draftMatchesProfile && review && <WorkoutReview draft={draftMatchesProfile} mode={review} close={()=>setReview(null)} save={handleFinishSession} discard={()=>{setReview(null);onDiscardDraft();}}/>}
       <PoseFormCheckModal open={poseOpen} exercise={currentExercise} onClose={()=>setPoseOpen(false)} onOpenReferenceGuide={()=>setInspectExercise(currentExercise)}/>
+
+      {/* Floating auto-dismissing notifications (status + undo) — never sit permanently in page flow */}
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed top-[calc(4rem+env(safe-area-inset-top,0px))] left-1/2 z-40 flex w-[min(26rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-2"
+      >
+        <AnimatePresence>
+          {statusNotice && (
+            <motion.div
+              key={`status-${statusNotice}`}
+              role="status"
+              data-testid="floating-status-toast"
+              initial={{ opacity: 0, y: -16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.96 }}
+              transition={{ duration: 0.24, ease: D3_SETTLE_EASE }}
+              className="pointer-events-auto flex items-center justify-between gap-2.5 rounded-2xl border border-blue-200/90 bg-white/95 px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-[0_12px_32px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-blue-800/70 dark:bg-[#0F172A]/95 dark:text-blue-100"
+            >
+              <span className="min-w-0 flex-1 leading-snug">{statusNotice}</span>
+              <button
+                type="button"
+                onClick={() => setStatusNotice(null)}
+                aria-label="Dismiss notice"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </motion.div>
+          )}
+          {showPlayer && subTab === 'player' && undoToastVisible && draftMatchesProfile?.lastUndo && (
+            <motion.div
+              key={`undo-${undoStampKey}`}
+              role="status"
+              data-testid="floating-undo-toast"
+              initial={{ opacity: 0, y: -16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.96 }}
+              transition={{ duration: 0.24, ease: D3_SETTLE_EASE }}
+              className="pointer-events-auto flex items-center justify-between gap-2.5 rounded-2xl border border-blue-200/90 bg-[#0B1020]/95 px-3.5 py-2 text-xs text-white shadow-[0_12px_32px_rgba(15,23,42,0.24)] backdrop-blur-xl dark:border-blue-800/70"
+            >
+              <span className="min-w-0 flex-1 truncate font-medium text-slate-100">
+                {draftMatchesProfile.lastUndo.label}
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={D3_PRESS_TRANSITION}
+                  onClick={() => {
+                    setUndoToastVisible(false);
+                    onUpdateDraft((d) => undoLastWorkoutAction(d, Date.now()));
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Undo</span>
+                </motion.button>
+                <button
+                  type="button"
+                  onClick={() => setUndoToastVisible(false)}
+                  aria-label="Dismiss undo notification"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
       {/* Keep sub-navigation at the top when browsing secondary tabs (Classes, Library, Recovery) */}
       {subTab !== 'player' && subNavBar}
 
-      {statusNotice && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-semibold text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200"
-        >
-          <span>{statusNotice}</span>
-          <button
-            type="button"
-            onClick={() => setStatusNotice(null)}
-            aria-label="Dismiss notice"
-            className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/40"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
       {subTab === 'player' && (
-        <>
+        <AnimatePresence mode="wait" initial={false}>
           {!showPlayer || !draftMatchesProfile || !currentExercise ? (
-            <div className="space-y-6">
+            <motion.div
+              key="routine-overview"
+              variants={buildSceneRevealVariants(10)}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="space-y-6"
+            >
               <div className="grid grid-cols-7 gap-1.5 sm:gap-3" role="group" aria-label="Weekly routine days">
                 {weeklyPlan.map(day => {
                   const selected = day.dayIndex === scheduledDay.dayIndex;
@@ -1202,127 +1299,306 @@ export const TrainView: React.FC<TrainViewProps> = ({
 
               {routineTab === 'my' ? (
                 <>
-                  <section className="rounded-3xl bg-blue-50 p-4 sm:p-6 dark:bg-blue-950/50" aria-label={draftMatchesProfile ? 'Workout in progress' : 'Selected routine'}>
-                    <div className="flex items-center justify-between gap-4 sm:gap-6">
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-blue-700 dark:text-blue-300">
-                          {draftMatchesProfile
-                            ? draftMatchesProfile.pausedAtMs === null ? 'In progress' : 'Paused'
-                            : scheduledDay.dayIndex === todayWeekdayIdx ? 'Today' : scheduledDay.dayName}
-                        </p>
-                        <h1 className="mt-2 font-display text-2xl font-bold leading-tight tracking-tight text-slate-950 [overflow-wrap:anywhere] sm:text-3xl dark:text-white">
-                          {draftMatchesProfile?.title ?? scheduledDay.title}
-                        </h1>
-                        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                          {draftMatchesProfile
-                            ? <>{formatTimer(elapsedSec)} · {progress.completedSets}/{setCount(progress.totalSets)}</>
-                            : <>{scheduledDay.durationMin} min · {scheduledDay.isRecovery ? 'Recovery' : scheduledDay.exerciseIds.length + ' exercises'}</>}
-                        </p>
-                        {draftMatchesProfile && currentExercise && <p className="mt-1 text-sm">{currentExercise.name}</p>}
-                      </div>
-                      {featuredMovement && (
-                        <div className="w-[32%] max-w-36 shrink-0">
-                          <ExerciseMotionVisual exercise={featuredMovement} isPlaying={false} availableClips={availableClips} variant="thumb" />
+                  {draftMatchesProfile && (
+                    <section
+                      className="rounded-3xl border border-blue-200 bg-blue-50/90 p-4 sm:p-5 dark:border-blue-900/60 dark:bg-blue-950/45"
+                      aria-label="Workout in progress"
+                    >
+                      <div className="flex items-center justify-between gap-3 sm:gap-5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                            {draftMatchesProfile.pausedAtMs === null ? 'Workout in progress' : 'Workout paused'}
+                          </p>
+                          <h1 className="mt-1 font-display text-lg font-extrabold leading-tight text-slate-950 [overflow-wrap:anywhere] sm:text-xl dark:text-white">
+                            {draftMatchesProfile.title}
+                          </h1>
+                          <p className="mt-1 font-mono-num text-xs text-slate-600 dark:text-slate-300">
+                            {formatTimer(elapsedSec)} · {progress.completedSets}/{setCount(progress.totalSets)}
+                            {currentExercise ? ` · ${currentExercise.name}` : ''}
+                          </p>
                         </div>
-                      )}
-                    </div>
-                    {draftMatchesProfile && <progress aria-label="Workout sets completed" className="mt-4 block h-1.5 w-full overflow-hidden rounded-full accent-blue-600" value={progress.completedSets} max={progress.totalSets || 1} />}
-                    <div className="mt-5 flex items-center gap-2">
-                      <button type="button"
-                        onClick={() => {
-                          triggerGymHaptic('tap');
-                          if (draftMatchesProfile) {
-                            if (draftMatchesProfile.pausedAtMs !== null) onUpdateDraft(d => toggleDraftPause(d, Date.now()));
+                        {featuredMovement && (
+                          <div className="w-16 shrink-0 sm:w-20">
+                            <ExerciseMotionVisual
+                              exercise={featuredMovement}
+                              isPlaying={draftMatchesProfile.pausedAtMs === null}
+                              availableClips={availableClips}
+                              variant="thumb"
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <progress
+                        aria-label="Workout sets completed"
+                        className="mt-3 block h-1.5 w-full overflow-hidden rounded-full accent-blue-600"
+                        value={progress.completedSets}
+                        max={progress.totalSets || 1}
+                      />
+                      <div className="mt-3 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerGymHaptic('tap');
+                            if (draftMatchesProfile.pausedAtMs !== null) {
+                              onUpdateDraft((d) => toggleDraftPause(d, Date.now()));
+                            }
                             setShowPlayer(true);
-                          } else startPlanDay(scheduledDay);
-                        }}
-                        className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 sm:max-w-64"
-                      >
-                        <Play aria-hidden="true" className="size-4 fill-current" />
-                        {draftMatchesProfile ? 'Resume workout' : scheduledDay.isRecovery ? 'Start recovery' : 'Start workout'}
-                      </button>
-                      {!draftMatchesProfile && onEditPlanDay && (
-                        <button type="button" onClick={() => onEditPlanDay(scheduledDay.dayIndex)}
-                          aria-label={`Edit ${scheduledDay.dayName} routine`}
-                          className="inline-flex size-12 items-center justify-center rounded-2xl text-blue-700 hover:bg-blue-100 dark:text-blue-200 dark:hover:bg-blue-900">
-                          <Pencil aria-hidden="true" className="size-4" />
+                          }}
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 sm:max-w-64"
+                        >
+                          <Play aria-hidden="true" className="size-4 fill-current" />
+                          Resume workout
                         </button>
-                      )}
-                    </div>
-                  </section>
+                      </div>
+                    </section>
+                  )}
 
-                  {subNavBar}
-                  <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-10">
-                    <section data-testid="talktofit-routine-grid" className="min-w-0">
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="font-display text-lg font-bold">{draftMatchesProfile ? 'This week' : 'Other routines'}</h2>
-                        <button type="button" onClick={() => {
-                          triggerGymHaptic('tap');
-                          if (onEditPlanDay) onEditPlanDay(selectedDayIdx);
-                          else setSubTab('library');
-                        }} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-blue-700 dark:text-blue-300">
-                          <Plus aria-hidden="true" className="size-4" /> Add routine
-                        </button>
-                      </div>
-                      <ul className="divide-y divide-slate-100 rounded-2xl bg-white px-3 sm:px-5 dark:divide-slate-800 dark:bg-[#111827]">
-                        {otherDays.map(day => {
-                          const preview = leadMovement(day);
-                          return (
-                            <li key={day.dayIndex} className="flex items-center gap-2">
-                              <button type="button" aria-label={`Start ${day.title} · ${day.dayName} · ${day.durationMin} min`}
-                                onClick={() => { triggerGymHaptic('tap'); onSelectDay?.(day.dayIndex); startPlanDay(day); }}
-                                className="flex min-w-0 flex-1 items-center gap-3 py-3.5 text-left hover:text-blue-700 dark:hover:text-blue-300">
-                                {preview && <div className="w-14 shrink-0">
-                                  <ExerciseMotionVisual exercise={preview} isPlaying={false} availableClips={availableClips} variant="thumb" />
-                                </div>}
-                                <div className="min-w-0">
-                                  <p className="text-sm font-bold [overflow-wrap:anywhere]">{day.title}</p>
-                                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                                    {day.shortDay} · {day.durationMin} min · {day.isRecovery ? 'Recovery' : day.exerciseIds.length + ' exercises'}
-                                  </p>
+                  {/* Mobile-first 3×2 One-Hand Routine Thumbnail Grid (+ ADD ROUTINE & NEW WORKOUT) */}
+                  {(() => {
+                    const trainingDays = weeklyPlan.filter((d) => !d.isRecovery);
+                    const featuredDays =
+                      trainingDays.length >= 4
+                        ? trainingDays.slice(0, 4)
+                        : weeklyPlan.slice(0, 4);
+                    const featuredSet = new Set(featuredDays.map((d) => d.dayIndex));
+                    const remainingDays = weeklyPlan.filter((d) => !featuredSet.has(d.dayIndex));
+                    return (
+                      <>
+                        <motion.div
+                          data-testid="talktofit-routine-grid"
+                          variants={STAGGER_CONTAINER_VARIANTS}
+                          initial="hidden"
+                          animate="visible"
+                          className="grid grid-cols-3 gap-2.5 sm:gap-3.5"
+                        >
+                          {featuredDays.map((day) => {
+                            const leadExercise = leadMovement(day);
+                            const isToday = day.dayIndex === todayWeekdayIdx;
+                            const isSelected = day.dayIndex === selectedDayIdx;
+                            return (
+                              <motion.div
+                                key={day.dayIndex}
+                                variants={STAGGER_ITEM_VARIANTS}
+                                whileHover={{ y: -4 }}
+                                whileTap={{ scale: 0.968 }}
+                                transition={TACTILE_SPRING}
+                                className={`group relative flex min-h-[205px] flex-col justify-between overflow-hidden rounded-[22px] border p-3 transition-colors sm:min-h-[268px] sm:rounded-[26px] sm:p-4 ${
+                                  isSelected
+                                    ? 'border-blue-600 bg-gradient-to-b from-blue-50/90 via-white to-white text-slate-950 shadow-[0_12px_28px_rgba(37,99,235,0.14)] dark:border-blue-500 dark:from-blue-950/45 dark:via-[#111827] dark:to-[#111827] dark:text-white'
+                                    : 'border-slate-200 bg-white text-slate-950 hover:border-blue-300 hover:shadow-[0_10px_24px_rgba(15,23,42,0.06)] dark:border-slate-800 dark:bg-[#111827] dark:text-white dark:hover:border-blue-700'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-1">
+                                  <div className="min-w-0">
+                                    <p className="font-mono-num text-[9px] font-extrabold tracking-wider text-slate-500 uppercase sm:text-[11px] dark:text-slate-400">
+                                      {day.exerciseIds.length} EXERCISES
+                                    </p>
+                                    <p className="mt-0.5 font-mono-num text-[9px] font-extrabold tracking-wider text-blue-600 uppercase sm:text-[11px] dark:text-blue-400">
+                                      {isToday ? 'TODAY' : day.shortDay}
+                                    </p>
+                                  </div>
+                                  {onEditPlanDay && (
+                                    <motion.button
+                                      type="button"
+                                      whileHover={{ scale: 1.08 }}
+                                      whileTap={{ scale: 0.9 }}
+                                      transition={TACTILE_SPRING}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onEditPlanDay(day.dayIndex);
+                                      }}
+                                      aria-label={`Edit ${day.dayName} routine`}
+                                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-blue-50 hover:text-blue-600 sm:h-8 sm:w-8 sm:rounded-xl dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
+                                    >
+                                      <Pencil className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                                    </motion.button>
+                                  )}
                                 </div>
-                              </button>
-                              {onEditPlanDay && <button type="button" onClick={() => onEditPlanDay(day.dayIndex)}
-                                aria-label={`Edit ${day.dayName} routine`}
-                                className="flex size-11 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-800">
-                                <Pencil aria-hidden="true" className="size-4" />
-                              </button>}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </section>
-                    <section className="space-y-3">
-                      <h2 className="flex min-h-11 items-center font-display text-lg font-bold">Quick start</h2>
-                      <div className="grid grid-cols-3 gap-2 text-xs font-semibold">
-                        <button type="button" onClick={() => {
-                          triggerGymHaptic('tap');
-                          onStartSession('Quick Custom Workout', exercisesWithCodexFirst.slice(0, 4), null);
-                          setShowPlayer(true);
-                          setFinishWarning(null);
-                          setStatusNotice(null);
-                        }} className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-blue-50 p-2 text-blue-800 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-200">
-                          <Dumbbell aria-hidden="true" className="size-5" />New workout
-                        </button>
-                        <button type="button" onClick={launchWarmUp} className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-violet-50 p-2 text-violet-800 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-200">
-                          <Flame aria-hidden="true" className="size-5" />5-min warm-up
-                        </button>
-                        <button type="button" onClick={launchRecoveryStretch} className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-white p-2 text-slate-700 hover:bg-slate-100 dark:bg-[#111827] dark:text-slate-200">
-                          <Wind aria-hidden="true" className="size-5" />Mobility
-                        </button>
-                      </div>
-                      {onOpenChatGptAddon && (
-                        <button type="button" onClick={() => { triggerGymHaptic('tap'); onOpenChatGptAddon(); }}
-                          className="flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left text-sm font-semibold hover:text-blue-700 dark:hover:text-blue-300">
-                          <Sparkles aria-hidden="true" className="size-5 shrink-0 text-violet-600 dark:text-violet-300" />
-                          <span className="flex-1">Plan my week with ChatGPT
-                            <span className="mt-1 block text-xs font-normal text-slate-600 dark:text-slate-300">Use my history or paste a plan</span>
-                          </span>
-                          <ArrowRight aria-hidden="true" className="size-4" />
-                        </button>
-                      )}
-                    </section>
-                  </div>
+
+                                {leadExercise && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      triggerGymHaptic('tap');
+                                      onSelectDay?.(day.dayIndex);
+                                      startPlanDay(day);
+                                    }}
+                                    aria-label={`Start ${day.title}`}
+                                    className="my-1.5 mx-auto w-20 sm:my-2 sm:w-28 focus:outline-none transition-transform duration-300 group-hover:scale-[1.04]"
+                                  >
+                                    <ExerciseMotionVisual
+                                      exercise={leadExercise}
+                                      isPlaying={isSelected || isToday}
+                                      availableClips={availableClips}
+                                      variant="thumb"
+                                    />
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerGymHaptic('tap');
+                                    onSelectDay?.(day.dayIndex);
+                                    startPlanDay(day);
+                                  }}
+                                  className="text-left focus:outline-none"
+                                >
+                                  <h2 className="font-display text-[14px] font-black uppercase leading-[1.08] tracking-tight text-slate-950 sm:text-xl dark:text-white">
+                                    {day.title}
+                                  </h2>
+                                </button>
+                              </motion.div>
+                            );
+                          })}
+
+                          {/* Tile 5: + ADD ROUTINE */}
+                          <motion.button
+                            type="button"
+                            variants={STAGGER_ITEM_VARIANTS}
+                            whileHover={{ y: -4 }}
+                            whileTap={{ scale: 0.965 }}
+                            transition={TACTILE_SPRING}
+                            onClick={() => {
+                              triggerGymHaptic('tap');
+                              if (onEditPlanDay) {
+                                onEditPlanDay(selectedDayIdx);
+                              } else {
+                                setSubTab('library');
+                              }
+                            }}
+                            className="group flex min-h-[205px] flex-col justify-between rounded-[22px] border border-blue-200 bg-blue-50/70 p-3 text-left transition-colors hover:border-blue-500 hover:bg-blue-50 hover:shadow-[0_10px_24px_rgba(37,99,235,0.12)] sm:min-h-[268px] sm:rounded-[26px] sm:p-4 dark:border-blue-900/60 dark:bg-blue-950/30 dark:hover:border-blue-500"
+                          >
+                            <span className="flex h-8 w-8 items-center justify-center text-blue-600 transition-transform duration-300 group-hover:rotate-90 sm:h-10 sm:w-10 dark:text-blue-400">
+                              <Plus className="h-7 w-7 stroke-[2.2] sm:h-9 sm:w-9" />
+                            </span>
+                            <p className="font-display text-[15px] font-black uppercase leading-[1.05] tracking-tight text-blue-700 sm:text-2xl dark:text-blue-300">
+                              ADD
+                              <br />
+                              ROUTINE
+                            </p>
+                          </motion.button>
+
+                          {/* Tile 6: NEW WORKOUT (Solid Royal Blue Primary Action Tile) */}
+                          <motion.button
+                            type="button"
+                            variants={STAGGER_ITEM_VARIANTS}
+                            whileHover={{ y: -4 }}
+                            whileTap={{ scale: 0.965 }}
+                            transition={TACTILE_SPRING}
+                            onClick={() => {
+                              triggerGymHaptic('tap');
+                              const starter = exercisesWithCodexFirst.slice(0, 4);
+                              onStartSession('Quick Custom Workout', starter, null);
+                              setShowPlayer(true);
+                              setFinishWarning(null);
+                              setStatusNotice(null);
+                            }}
+                            className="group relative overflow-hidden flex min-h-[205px] flex-col justify-between rounded-[22px] border border-blue-600 bg-blue-600 p-3 text-left text-white shadow-[0_12px_28px_rgba(37,99,235,0.28)] transition-colors hover:bg-blue-700 sm:min-h-[268px] sm:rounded-[26px] sm:p-4"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/2 bg-gradient-to-r from-transparent via-white/20 to-transparent opacity-0 group-hover:opacity-100 animate-gymie-sheen"
+                            />
+                            <span className="relative z-10 flex h-8 w-8 items-center justify-center text-white transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-12 sm:h-10 sm:w-10">
+                              <Dumbbell className="h-6 w-6 sm:h-7 sm:w-7" />
+                            </span>
+                            <p className="relative z-10 font-display text-[15px] font-black uppercase leading-[1.05] tracking-tight text-white sm:text-2xl">
+                              NEW
+                              <br />
+                              WORKOUT
+                            </p>
+                          </motion.button>
+                        </motion.div>
+
+                        {/* Secondary Workout Navigation (Classes, Library, Recovery, Discover, Warm-Up, Mobility) neatly below the 3×2 grid */}
+                        {subNavBar}
+
+                        {onOpenChatGptAddon && (
+                          <motion.button
+                            type="button"
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.985 }}
+                            transition={TACTILE_SPRING}
+                            onClick={() => {
+                              triggerGymHaptic('tap');
+                              onOpenChatGptAddon();
+                            }}
+                            className="group flex w-full items-center justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-4 text-left shadow-xs transition-colors hover:border-blue-400 hover:shadow-[0_10px_24px_rgba(37,99,235,0.09)] dark:border-slate-800 dark:bg-[#111827]"
+                          >
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-teal-400 text-white shadow-sm transition-transform duration-300 group-hover:scale-105 group-hover:rotate-6">
+                                <Sparkles className="h-6 w-6" />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-extrabold tracking-wider text-blue-600 uppercase dark:text-blue-400">
+                                  @Gymie × ChatGPT Add-On
+                                </p>
+                                <p className="mt-0.5 font-display text-base font-extrabold text-slate-900 dark:text-white">
+                                  Auto-build my weekly routines &amp; rest days
+                                </p>
+                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                  Uses your history, weights &amp; goal — or paste a ChatGPT plan straight in.
+                                </p>
+                              </div>
+                            </div>
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-all duration-300 group-hover:translate-x-0.5 dark:bg-blue-950/50 dark:text-blue-400">
+                              <ArrowRight className="h-5 w-5" />
+                            </span>
+                          </motion.button>
+                        )}
+
+                        {remainingDays.length > 0 && (
+                          <div className="rounded-3xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-extrabold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                                Rest &amp; Extra Days This Week
+                              </p>
+                              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                                Tap to start or edit
+                              </span>
+                            </div>
+                            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                              {remainingDays.map((day) => {
+                                const dayPreview = leadMovement(day);
+                                return (
+                                  <button
+                                    key={day.dayIndex}
+                                    type="button"
+                                    onClick={() => {
+                                      onSelectDay?.(day.dayIndex);
+                                      startPlanDay(day);
+                                    }}
+                                    className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left transition-colors hover:border-blue-400 dark:border-slate-800 dark:bg-slate-900/60"
+                                  >
+                                    {dayPreview && (
+                                      <div className="w-11 shrink-0">
+                                        <ExerciseMotionVisual
+                                          exercise={dayPreview}
+                                          isPlaying={false}
+                                          availableClips={availableClips}
+                                          variant="thumb"
+                                        />
+                                      </div>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <p className="font-mono-num text-[10px] font-extrabold text-blue-600 uppercase dark:text-blue-400">
+                                        {day.shortDay} · {day.isRecovery ? 'RECOVERY' : `${day.exerciseIds.length} EX`}
+                                      </p>
+                                      <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                                        {day.title}
+                                      </p>
+                                    </div>
+                                    <Play className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </>
               ) : (
                 <>
@@ -1401,280 +1677,17 @@ export const TrainView: React.FC<TrainViewProps> = ({
                   </div>
                 </>
               )}
-            </div>
+            </motion.div>
           ) : (
-            <div ref={playerRef} className="scroll-mt-20 space-y-4">
-              {/* The rest clock has a separate row so the workout never loses its title or controls. */}
-              <div data-testid="workout-header" className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur-md sm:top-[calc(4rem+env(safe-area-inset-top,0px))] sm:px-3.5 sm:py-2.5 dark:border-slate-800 dark:bg-[#111827]/95">
-                <div className="mb-1 flex min-w-0 items-center justify-between gap-2 px-1 text-xs sm:hidden">
-                  <p className="min-w-0 truncate font-bold">{draftMatchesProfile.title}</p>
-                  <span className="shrink-0 font-mono-num text-slate-600 dark:text-slate-300">{progress.completedSets}/{setCount(progress.totalSets)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-1 sm:gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerGymHaptic('tap');
-                        setShowPlayer(false);
-                      }}
-                      aria-label="Back to Routines"
-                      className="inline-flex size-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 hover:bg-slate-100 sm:w-auto sm:px-2.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <ArrowLeft className="h-4 w-4" />
-                      <span className="hidden sm:inline">Routines</span>
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <p className="hidden truncate text-sm font-bold text-slate-900 sm:block dark:text-white">
-                        {draftMatchesProfile.title}
-                      </p>
-                      <p className="text-center font-mono-num text-xs font-bold text-slate-800 sm:text-left sm:font-medium dark:text-slate-200">
-                        <span className="block text-[10px] leading-3 text-slate-600 sm:hidden dark:text-slate-300">{draftMatchesProfile.pausedAtMs!==null?'Paused':'Elapsed'}</span>
-                        <span className="[overflow-wrap:anywhere]">{formatTimer(elapsedSec)}</span>
-                        <span className="hidden sm:inline"> · {progress.completedSets}/{setCount(progress.totalSets)} · {progress.totalVolumeKg.toLocaleString()} kg</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-                    {/* Compact '...' Floor Menu (Equipment Swap, Warm-up Set, Notes, Keep Awake, Chime) */}
-                    <div className="sm:relative">
-                      <button
-                        type="button"
-                        aria-expanded={floorMenuOpen}
-                        aria-label="Workout options menu"
-                        onClick={() => {
-                          triggerGymHaptic('tap');
-                          setFloorMenuOpen((v) => !v);
-                        }}
-                        className={`flex size-[44px] items-center justify-center rounded-xl border transition-colors ${
-                          floorMenuOpen
-                            ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-300'
-                            : 'border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-
-                      {floorMenuOpen && currentExercise && (
-                        <div
-                          role="menu"
-                          className="absolute right-2 top-[calc(100%+0.25rem)] z-40 max-h-[55dvh] w-60 max-w-full overflow-y-auto sm:right-0 sm:top-12 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-[#0F172A]"
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setFloorMenuOpen(false);
-                              setPickerCategory('Codex Videos');
-                              setPickerSearch('');
-                              setPickerMode('swap');
-                            }}
-                            className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <ArrowLeftRight className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                            <span>Swap {currentExercise.name}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => handleAddWarmupSet(currentExercise)}
-                            className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Flame className="h-4 w-4 text-amber-500" />
-                            <span>Add Warm-up Set (50%)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setFloorMenuOpen(false);
-                              setNoteEditorOpen((v) => !v);
-                            }}
-                            className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <StickyNote className="h-4 w-4 text-violet-600 dark:text-violet-400" />
-                            <span>
-                              {exerciseNotesByExId[currentExercise.id]
-                                ? 'Edit Exercise Note'
-                                : 'Add Exercise Note'}
-                            </span>
-                          </button>
-
-                          {wakeLock.supported && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                triggerGymHaptic('tap');
-                                wakeLock.setEnabled((v) => !v);
-                              }}
-                              className="flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                            >
-                              <span className="inline-flex items-center gap-2.5">
-                                <Sun className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                                <span>Keep Screen Awake</span>
-                              </span>
-                              <span className="font-mono-num text-[11px] text-slate-500">
-                                {wakeLock.enabled ? 'On' : 'Off'}
-                              </span>
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              triggerGymHaptic('tap');
-                              setRestSoundEnabled((v) => !v);
-                            }}
-                            className="flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <span className="inline-flex items-center gap-2.5">
-                              {restSoundEnabled ? (
-                                <Volume2 className="h-4 w-4 text-violet-600 dark:text-violet-400" />
-                              ) : (
-                                <VolumeX className="h-4 w-4 text-slate-400" />
-                              )}
-                              <span>Rest Chime</span>
-                            </span>
-                            <span className="font-mono-num text-[11px] text-slate-500">
-                              {restSoundEnabled ? 'On' : 'Muted'}
-                            </span>
-                          </button>
-
-                          {onOpenCoachTeam && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setFloorMenuOpen(false);
-                                onOpenCoachTeam('chat');
-                              }}
-                              className="mt-1 flex min-h-[42px] w-full items-center gap-2.5 border-t border-slate-100 px-3 pt-1.5 text-left text-xs font-semibold text-violet-700 hover:bg-violet-50 dark:border-slate-800 dark:text-violet-300 dark:hover:bg-violet-950/40"
-                            >
-                              <Sparkles className="h-4 w-4" />
-                              <span>Open AI Coaching Team</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onUpdateDraft((d) => toggleDraftPause(d, Date.now()))}
-                      aria-label={draftMatchesProfile.pausedAtMs !== null ? 'Resume timer' : 'Pause timer'}
-                      className="flex size-[44px] items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      {draftMatchesProfile.pausedAtMs !== null ? (
-                        <Play className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                      ) : (
-                        <Pause className="h-4 w-4" />
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setReview('finish')}
-                      className="min-h-11 rounded-xl px-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 sm:px-3.5 dark:text-blue-300 dark:hover:bg-blue-950"
-                    >
-                      Finish
-                    </button>
-                  </div>
-                </div>
-
-                {/* Inline Exercise Note Editor (toggled from '...' menu) */}
-                {noteEditorOpen && currentExercise && (
-                  <div className="mt-2 flex items-center gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
-                    <input
-                      type="text"
-                      value={exerciseNotesByExId[currentExercise.id] ?? ''}
-                      onChange={(e) =>
-                        setExerciseNotesByExId((prev) => ({
-                          ...prev,
-                          [currentExercise.id]: e.target.value,
-                        }))
-                      }
-                      placeholder={`Note for ${currentExercise.name} (e.g. seat pin 4, slow eccentric)...`}
-                      className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setNoteEditorOpen(false)}
-                      className="min-h-[40px] rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white dark:bg-blue-600"
-                    >
-                      Save
-                    </button>
-                  </div>
-                )}
-
-                {/* Live Rest Controls Drawer (only expands while rest countdown is active) */}
-                {restSecondsLeft > 0 && (
-                  <div data-testid="rest-controls" className="mt-1 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-1 sm:mt-2 sm:pt-2 dark:border-slate-800">
-                    <div className="flex min-w-0 flex-col rounded-lg bg-violet-700 px-2 py-1 text-center text-xs font-bold text-white sm:flex-row sm:items-center sm:gap-2 sm:px-3 sm:py-2">
-                      <span>Rest</span>
-                      <span role="timer" className="font-mono-num tabular-nums">{formatTimer(restSecondsLeft)}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setRestSoundEnabled((v) => !v)}
-                        aria-label={restSoundEnabled ? 'Mute rest chime' : 'Enable rest chime'}
-                        className="flex size-[44px] items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                      >
-                        {restSoundEnabled ? (
-                          <Volume2 className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                        ) : (
-                          <VolumeX className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Reduce rest by 15 seconds" onClick={() => adjustRestTimer(-15)}
-                        className="min-h-[44px] min-w-[44px] rounded-lg border border-violet-200 bg-violet-50 px-1.5 font-mono-num text-xs font-semibold text-violet-800 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-200"
-                      >
-                        -15s
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Add 15 seconds of rest" onClick={() => adjustRestTimer(15)}
-                        className="min-h-[44px] min-w-[44px] rounded-lg border border-violet-200 bg-violet-50 px-1.5 font-mono-num text-xs font-semibold text-violet-800 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-200"
-                      >
-                        +15s
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Skip rest" onClick={() => setRestTimer(0)}
-                        className="min-h-[44px] min-w-[44px] rounded-lg bg-slate-900 px-2 text-xs font-semibold text-white dark:bg-slate-700"
-                      >
-                        Skip
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Undo Last Action Banner (visible immediately on both mobile & desktop) */}
-              {draftMatchesProfile.lastUndo && (
-                <div
-                  role="status"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50/85 px-4 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/35 dark:text-blue-200"
-                >
-                  <span className="truncate font-medium">{draftMatchesProfile.lastUndo.label}</span>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateDraft((d) => undoLastWorkoutAction(d, Date.now()))}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-semibold text-blue-700 shadow-sm hover:bg-blue-50 dark:bg-slate-900 dark:text-blue-300"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Undo</span>
-                  </button>
-                </div>
-              )}
-
+            <motion.div
+              key="active-player"
+              ref={playerRef}
+              variants={buildSceneRevealVariants(10)}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="scroll-mt-20 space-y-4"
+            >
               {finishWarning && (
                 <div
                   role="alert"
@@ -1799,14 +1812,125 @@ export const TrainView: React.FC<TrainViewProps> = ({
                           </button>
                         </div>
                         <div role="progressbar" aria-label="Sets completed for this movement" aria-valuemin={0}
-                          aria-valuemax={rows.length} aria-valuenow={doneCount} className="mt-4 flex gap-1">
-                          {rows.map((row, i) => <span aria-hidden="true" key={i} className={'h-1 flex-1 rounded-full ' +
-                            (row.done ? 'bg-blue-600' : 'bg-slate-100 dark:bg-slate-800')} />)}
+                          aria-valuemax={rows.length} aria-valuenow={doneCount} className="mt-4 flex gap-1.5">
+                          {rows.map((row, i) => (
+                            <span
+                              aria-hidden="true"
+                              key={i}
+                              className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+                            >
+                              <motion.span
+                                initial={false}
+                                animate={{ scaleX: row.done ? 1 : 0 }}
+                                transition={{ duration: 0.28, ease: D3_SETTLE_EASE }}
+                                className="block h-full w-full origin-left rounded-full bg-blue-600"
+                              />
+                            </span>
+                          ))}
                         </div>
 
-                        {allDone && <p role="status" className="mt-4 flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                        {allDone && <p role="status" className="mt-3 flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
                           <CheckCircle2 className="size-5" />{setCount(doneCount)} complete
                         </p>}
+
+                        {/* Live Looping Exercise Demonstration Video + Always-Open Machine Setup RIGHT AT THE TOP */}
+                        {(() => {
+                          const formGuide = getExerciseFormGuide(item);
+                          const videoShouldPlay =
+                            draftMatchesProfile.pausedAtMs === null &&
+                            !review &&
+                            !poseOpen &&
+                            !inspectExercise &&
+                            !pickerMode;
+                          return (
+                            <div
+                              data-testid="exercise-demo-section"
+                              className="mt-4 space-y-3 rounded-2xl border border-slate-100 bg-slate-50/75 p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900/55"
+                            >
+                              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12 sm:items-center">
+                                <div className="sm:col-span-5">
+                                  <ExerciseMotionVisual
+                                    exercise={item}
+                                    isPlaying={videoShouldPlay}
+                                    availableClips={availableClips}
+                                    variant="card"
+                                    onInspect={() => setInspectExercise(item)}
+                                  />
+                                </div>
+                                <div className="sm:col-span-7 flex flex-col justify-between gap-2.5">
+                                  <div>
+                                    <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                                      Exercise Demonstration · Target {item.defaultSets} × {item.defaultReps}
+                                    </p>
+                                    <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-slate-300">
+                                      {formGuide.overview}
+                                    </p>
+                                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                      Target: {formGuide.primaryMuscles} · Secondary: {formGuide.secondaryMuscles}
+                                    </p>
+                                  </div>
+                                  <div className="space-y-2">
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <motion.button
+                                        type="button"
+                                        whileTap={{ scale: 0.97 }}
+                                        transition={D3_PRESS_TRANSITION}
+                                        onClick={() => setInspectExercise(item)}
+                                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-blue-600 dark:bg-slate-800 dark:hover:bg-blue-600"
+                                      >
+                                        <Eye className="h-3.5 w-3.5 shrink-0" />
+                                        <span className="truncate">Full Setup &amp; Form</span>
+                                      </motion.button>
+                                      <motion.button
+                                        type="button"
+                                        whileTap={{ scale: 0.97 }}
+                                        transition={D3_PRESS_TRANSITION}
+                                        onClick={() => setPoseOpen(true)}
+                                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-blue-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-950 dark:text-blue-300"
+                                      >
+                                        <span className="truncate">Camera guidance</span>
+                                      </motion.button>
+                                    </div>
+                                    <ReadAloudBar
+                                      text={item.cue}
+                                      label="Read instructions"
+                                      compact
+                                      defaultRate={loadAppPreferences().speechRate}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Machine / Equipment Setup — Always Open & Immediately Readable */}
+                              <div className="rounded-xl border border-blue-200/80 bg-white p-3.5 text-xs space-y-2 dark:border-blue-900/60 dark:bg-slate-950/75">
+                                <p className="font-semibold text-slate-900 dark:text-white">
+                                  Before you start · {item.equipment} Setup
+                                </p>
+                                <ul className="space-y-1 text-slate-600 dark:text-slate-300">
+                                  {formGuide.machineSetup.map((line, i) => (
+                                    <li key={i} className="flex items-start gap-2">
+                                      <span className="font-mono-num font-bold text-blue-600 dark:text-blue-400">
+                                        {i + 1}.
+                                      </span>
+                                      <span>{line}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                                <div className="grid grid-cols-1 gap-1.5 border-t border-slate-100 pt-2 text-[11px] text-slate-600 sm:grid-cols-2 dark:border-slate-800 dark:text-slate-300">
+                                  <p>
+                                    <strong className="text-slate-900 dark:text-white">Breathing:</strong>{' '}
+                                    {formGuide.breathingCue}
+                                  </p>
+                                  <p>
+                                    <strong className="text-slate-900 dark:text-white">Beginner tip:</strong>{' '}
+                                    {formGuide.noviceTip}
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         <SetEditor exercise={item} rows={rows} previous={exPerf} paused={draftMatchesProfile.pausedAtMs !== null}
                           elapsedSec={elapsedSec} update={(i, patch) => updateExerciseSetFields(item, i, patch)}
                           complete={(i, done) => handleCompleteSetForExercise(item, i, done)}
@@ -1819,117 +1943,8 @@ export const TrainView: React.FC<TrainViewProps> = ({
                             });
                           } : undefined}
                         />
-                        {/* Video and opt-in setup instructions */}
-                        {(() => {
-                          const formGuide = getExerciseFormGuide(item);
-                          const isSetupOpen = expandedSetupExIds.has(item.id);
-                          return (
-                            <details data-testid="exercise-demo-section" open={demoOpen} onToggle={event => setDemoOpen(event.currentTarget.open)} className="mt-4 space-y-3 border-t border-slate-100 dark:border-slate-800">
-                              <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 py-3 text-sm font-semibold">
-                                <div className="w-14 shrink-0">
-                                  <ExerciseMotionVisual exercise={item} isPlaying={false} availableClips={availableClips} variant="thumb" />
-                                </div>
-                                <span className="min-w-0 flex-1">Demonstration &amp; form
-                                  <span className="mt-1 block text-xs font-normal text-slate-600 dark:text-slate-300">{item.defaultSets} × {item.defaultReps} · {item.equipment}</span>
-                                </span>
-                                <ChevronDown aria-hidden="true" className="size-4" />
-                              </summary>
-                              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12 sm:items-center">
-                                <div className="sm:col-span-5">
-                                  <ExerciseMotionVisual
-                                    exercise={item}
-                                    isPlaying={demoOpen && draftMatchesProfile.pausedAtMs === null && !review && !poseOpen && !inspectExercise && !pickerMode}
-                                    availableClips={availableClips}
-                                    variant="card"
-                                    onInspect={() => setInspectExercise(item)}
-                                  />
-                                </div>
-                                <div className="sm:col-span-7 flex flex-col justify-between gap-3">
-                                  <div>
-                                    <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                                      Exercise Demonstration · Target {item.defaultSets} × {item.defaultReps}
-                                    </p>
-                                    <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-slate-300">
-                                      {formGuide.overview}
-                                    </p>
-                                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                                      Target: {formGuide.primaryMuscles} · Secondary: {formGuide.secondaryMuscles}
-                                    </p>
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => setInspectExercise(item)}
-                                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-blue-600 dark:bg-slate-800 dark:hover:bg-blue-600"
-                                    >
-                                      <Eye className="h-3.5 w-3.5" />
-                                      <span>Full Setup &amp; Form</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-expanded={isSetupOpen}
-                                      onClick={() =>
-                                        setExpandedSetupExIds((cur) => {
-                                          const next = new Set(cur);
-                                          if (next.has(item.id)) next.delete(item.id);
-                                          else next.add(item.id);
-                                          return next;
-                                        })
-                                      }
-                                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                                    >
-                                      <Settings2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                                      <span>{isSetupOpen ? 'Hide Setup' : 'Machine Setup'}</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setRestTimer(rememberedRest)}
-                                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-violet-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                                    >
-                                      <Hourglass className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                                      <span>{rememberedRest}s Rest</span>
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {isSetupOpen && (
-                                <div className="rounded-xl border border-blue-200/80 bg-white p-3 text-xs space-y-2 dark:border-blue-900/60 dark:bg-slate-950/75">
-                                  <p className="font-semibold text-slate-900 dark:text-white">
-                                    Before you start · {item.equipment} Setup
-                                  </p>
-                                  <ul className="space-y-1 text-slate-600 dark:text-slate-300">
-                                    {formGuide.machineSetup.map((line, i) => (
-                                      <li key={i} className="flex items-start gap-2">
-                                        <span className="font-mono-num font-bold text-blue-600 dark:text-blue-400">
-                                          {i + 1}.
-                                        </span>
-                                        <span>{line}</span>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                  <div className="grid grid-cols-1 gap-1.5 border-t border-slate-100 pt-2 text-[11px] text-slate-600 sm:grid-cols-2 dark:border-slate-800 dark:text-slate-300">
-                                    <p>
-                                      <strong className="text-slate-900 dark:text-white">Breathing:</strong>{' '}
-                                      {formGuide.breathingCue}
-                                    </p>
-                                    <p>
-                                      <strong className="text-slate-900 dark:text-white">Beginner tip:</strong>{' '}
-                                      {formGuide.noviceTip}
-                                    </p>
-                                  </div>
-                                </div>
-                              )}
-                            </details>
-                          );
-                        })()}
-
-                        <div className="flex flex-wrap items-center gap-3">
-                          <ReadAloudBar text={item.cue} label="Read instructions" compact defaultRate={loadAppPreferences().speechRate}/>
-                          <button className="min-h-11 text-sm font-semibold text-blue-800 dark:text-blue-200" onClick={()=>setPoseOpen(true)}>Camera guidance</button>
-                        </div>
-                        {exerciseUnit(item)==='reps' && <details className="mt-3 border-t border-slate-100 dark:border-slate-800">
-                        <summary className="min-h-12 cursor-pointer py-3 text-sm font-semibold">All sets &amp; previous results</summary>
+                        {exerciseUnit(item)==='reps' && <div className="mt-4 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                        <p className="text-xs font-bold tracking-wide text-slate-500 uppercase dark:text-slate-400">All sets &amp; previous results</p>
                         <div
                           data-testid="last-performance-section"
                           className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3.5 py-2.5 text-xs dark:bg-slate-900"
@@ -2107,63 +2122,31 @@ export const TrainView: React.FC<TrainViewProps> = ({
                           </div>
                         </div>
 
-                        <button type="button" onClick={() => handleCycleExerciseRest(item)}
-                          className="inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                          <Hourglass className="size-4" />{rememberedRest}s rest between sets
-                        </button>
-                        </details>}
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => addSetRowForExercise(item)}
-                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 text-xs font-semibold text-slate-800 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
-                            >
-                              <Plus className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                              <span>Add set</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={rows.length <= 1}
-                              onClick={() => removeLastSetRowForExercise(item)}
-                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:text-rose-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:text-rose-400"
-                            >
-                              <Minus className="h-3.5 w-3.5" />
-                              <span>Remove last</span>
-                            </button>
-                          </div>
-
-                          {exIdx < draftMatchesProfile.exercises.length - 1 ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateDraft((d) => ({
-                                  ...d,
-                                  currentExIndex: Math.min(d.exercises.length - 1, exIdx + 1),
-                                  updatedAtMs: Date.now(),
-                                }))
-                              }
-                              className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
-                            >
-                              <span>Next Movement</span>
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setReview('finish')}
-                              className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
-                            >
-                              <CheckCircle2 className="h-4 w-4" />
-                              <span>Finish &amp; Save</span>
-                            </button>
-                          )}
+                        </div>}
+                        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => addSetRowForExercise(item)}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 text-xs font-semibold text-slate-800 hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+                          >
+                            <Plus className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                            <span>Add set</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={rows.length <= 1}
+                            onClick={() => removeLastSetRowForExercise(item)}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:text-rose-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:text-rose-400"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                            <span>Remove last</span>
+                          </button>
                         </div>
                       </article>
                     );
                   })}
 
-                  {/* Stack Footer: + Add Exercise + Finish + Discard */}
+                  {/* Stack Footer: + Add Exercise + Discard */}
                   <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
                     <div className="flex items-center gap-2">
                       <button
@@ -2186,67 +2169,11 @@ export const TrainView: React.FC<TrainViewProps> = ({
                         Discard
                       </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setReview('finish')}
-                      className="min-h-12 px-3 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
-                    >
-                      Finish &amp; Log Workout
-                    </button>
                   </div>
                 </div>
 
                 {/* Session tools */}
-                <aside className="space-y-4 lg:col-span-4 lg:sticky lg:top-36">
-                  <details className="rounded-2xl bg-white px-4 pb-2 dark:bg-[#111827]">
-                    <summary className="min-h-12 cursor-pointer py-4 text-sm font-semibold">Rest timer &amp; session stats</summary>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        Quick Rest Presets
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setRestSoundEnabled((v) => !v)}
-                        aria-label={restSoundEnabled ? 'Mute rest chime' : 'Enable rest chime'}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                      >
-                        {restSoundEnabled ? (
-                          <Volume2 className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                        ) : (
-                          <VolumeX className="h-3.5 w-3.5" />
-                        )}
-                        <span>{restSoundEnabled ? 'Chime On' : 'Muted'}</span>
-                      </button>
-                    </div>
-                    <div className="mt-2.5 grid grid-cols-4 gap-1.5">
-                      {[45, 60, 90, 120].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          onClick={() => setRestTimer(sec)}
-                          className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 font-mono-num text-xs font-semibold text-slate-700 hover:border-violet-500 hover:text-violet-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                        >
-                          {sec}s
-                        </button>
-                      ))}
-                    </div>
-                    <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-                      <div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">Completed Sets</p>
-                        <p className="mt-0.5 font-mono-num text-lg font-bold text-slate-900 dark:text-white">
-                          {progress.completedSets}/{progress.totalSets}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">Volume Moved</p>
-                        <p className="mt-0.5 font-mono-num text-lg font-bold text-blue-600 dark:text-blue-400">
-                          {progress.totalVolumeKg.toLocaleString()} kg
-                        </p>
-                      </div>
-                    </div>
-                  </details>
-
+                <aside className="space-y-4 lg:col-span-4 lg:sticky lg:top-20">
                   <MusicBar />
                 </aside>
               </div>
@@ -2367,12 +2294,299 @@ export const TrainView: React.FC<TrainViewProps> = ({
                       </div>
                     )}
 
-                    {/* Keep the primary action and measured values readable even at 320 px. */}
-                    <div className="rounded-2xl border border-slate-800 bg-[#0B1020]/96 p-2 text-white shadow-2xl backdrop-blur-md">
-                      <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+                    {/* CONSOLIDATED UNIFIED WORKOUT DOCK (Session Header + Rest Timer + Voice + Complete Set) */}
+                    <div className="relative rounded-[22px] border border-slate-800 bg-[#0B1020]/96 p-2.5 text-white shadow-[0_18px_44px_rgba(2,6,23,0.45)] backdrop-blur-xl">
+                      {/* Upward-anchored '...' Floor Options Menu */}
+                      <AnimatePresence>
+                        {floorMenuOpen && currentExercise && (
+                          <motion.div
+                            key="dock-floor-menu"
+                            role="menu"
+                            variants={buildUpwardMenuVariants()}
+                            initial="initial"
+                            animate="animate"
+                            exit="exit"
+                            className="absolute right-0 bottom-[calc(100%+0.5rem)] z-40 max-h-[55dvh] w-64 max-w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-[#0F172A] dark:text-slate-100"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setFloorMenuOpen(false);
+                                setPickerCategory('Codex Videos');
+                                setPickerSearch('');
+                                setPickerMode('swap');
+                              }}
+                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <ArrowLeftRight className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                              <span className="truncate">Swap {currentExercise.name}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => handleAddWarmupSet(currentExercise)}
+                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Flame className="h-4 w-4 text-amber-500" />
+                              <span>Add Warm-up Set (50%)</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setFloorMenuOpen(false);
+                                setNoteEditorOpen((v) => !v);
+                              }}
+                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <StickyNote className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                              <span>
+                                {exerciseNotesByExId[currentExercise.id]
+                                  ? 'Edit Exercise Note'
+                                  : 'Add Exercise Note'}
+                              </span>
+                            </button>
+
+                            {wakeLock.supported && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  triggerGymHaptic('tap');
+                                  wakeLock.setEnabled((v) => !v);
+                                }}
+                                className="flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                              >
+                                <span className="inline-flex items-center gap-2.5">
+                                  <Sun className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                                  <span>Keep Screen Awake</span>
+                                </span>
+                                <span className="font-mono-num text-[11px] text-slate-500">
+                                  {wakeLock.enabled ? 'On' : 'Off'}
+                                </span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                triggerGymHaptic('tap');
+                                setRestSoundEnabled((v) => !v);
+                              }}
+                              className="flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                {restSoundEnabled ? (
+                                  <Volume2 className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                                ) : (
+                                  <VolumeX className="h-4 w-4 text-slate-400" />
+                                )}
+                                <span>Rest Chime</span>
+                              </span>
+                              <span className="font-mono-num text-[11px] text-slate-500">
+                                {restSoundEnabled ? 'On' : 'Muted'}
+                              </span>
+                            </button>
+
+                            {onOpenCoachTeam && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setFloorMenuOpen(false);
+                                  onOpenCoachTeam('chat');
+                                }}
+                                className="mt-1 flex min-h-[42px] w-full items-center gap-2.5 border-t border-slate-100 px-3 pt-1.5 text-left text-xs font-semibold text-violet-700 hover:bg-violet-50 dark:border-slate-800 dark:text-violet-300 dark:hover:bg-violet-950/40"
+                              >
+                                <Sparkles className="h-4 w-4" />
+                                <span>Open AI Coaching Team</span>
+                              </button>
+                            )}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      {/* Inline Exercise Note Editor inside unified dock */}
+                      <CollapsibleSection open={noteEditorOpen && Boolean(currentExercise)}>
+                        {currentExercise && (
+                          <div className="mb-2 flex items-center gap-1.5 border-b border-white/10 pb-2">
+                            <input
+                              type="text"
+                              value={exerciseNotesByExId[currentExercise.id] ?? ''}
+                              onChange={(e) =>
+                                setExerciseNotesByExId((prev) => ({
+                                  ...prev,
+                                  [currentExercise.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={`Note for ${currentExercise.name} (e.g. seat pin 4)...`}
+                              className="min-h-[38px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 text-base sm:text-xs text-white placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setNoteEditorOpen(false)}
+                              className="min-h-[38px] rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        )}
+                      </CollapsibleSection>
+
+                      {/* Live Rest Timer Drawer inside unified dock (only expands while resting) */}
+                      <CollapsibleSection open={restSecondsLeft > 0}>
+                        <div
+                          data-testid="rest-controls"
+                          className="mb-2 flex items-center justify-between gap-1.5 border-b border-white/10 pb-2"
+                        >
+                          <div className="inline-flex min-w-0 items-center gap-1.5 rounded-xl bg-violet-600 px-2.5 py-2 text-xs font-bold text-white">
+                            <span>Rest</span>
+                            <span role="timer" className="font-mono-num tabular-nums">
+                              {formatTimer(restSecondsLeft)}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.92 }}
+                              transition={D3_PRESS_TRANSITION}
+                              onClick={() => setRestSoundEnabled((v) => !v)}
+                              aria-label={restSoundEnabled ? 'Mute rest chime' : 'Enable rest chime'}
+                              className="flex size-10 items-center justify-center rounded-xl bg-white/10 text-slate-200 hover:bg-white/20"
+                            >
+                              {restSoundEnabled ? (
+                                <Volume2 className="h-4 w-4 text-violet-300" />
+                              ) : (
+                                <VolumeX className="h-4 w-4 text-slate-400" />
+                              )}
+                            </motion.button>
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.92 }}
+                              transition={D3_PRESS_TRANSITION}
+                              aria-label="Reduce rest by 15 seconds"
+                              onClick={() => adjustRestTimer(-15)}
+                              className="min-h-10 min-w-[42px] rounded-xl bg-violet-500/25 px-2 font-mono-num text-xs font-bold text-violet-200 hover:bg-violet-500/35"
+                            >
+                              -15s
+                            </motion.button>
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.92 }}
+                              transition={D3_PRESS_TRANSITION}
+                              aria-label="Add 15 seconds of rest"
+                              onClick={() => adjustRestTimer(15)}
+                              className="min-h-10 min-w-[42px] rounded-xl bg-violet-500/25 px-2 font-mono-num text-xs font-bold text-violet-200 hover:bg-violet-500/35"
+                            >
+                              +15s
+                            </motion.button>
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.92 }}
+                              transition={D3_PRESS_TRANSITION}
+                              aria-label="Skip rest"
+                              onClick={() => setRestTimer(0)}
+                              className="min-h-10 rounded-xl bg-white px-2.5 text-xs font-bold text-slate-950 hover:bg-slate-200"
+                            >
+                              Skip
+                            </motion.button>
+                          </div>
+                        </div>
+                      </CollapsibleSection>
+
+                      {/* Consolidated Row 1: Back | Workout Title + Elapsed + Sets | Options | Pause | Finish */}
+                      <div
+                        data-testid="workout-header"
+                        className="mb-2 flex items-center justify-between gap-1.5 border-b border-white/10 pb-2"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            transition={D3_PRESS_TRANSITION}
+                            onClick={() => {
+                              triggerGymHaptic('tap');
+                              setShowPlayer(false);
+                            }}
+                            aria-label="Back to Routines"
+                            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-slate-100 hover:bg-white/20"
+                          >
+                            <ArrowLeft className="h-4 w-4" />
+                          </motion.button>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-bold text-white sm:text-sm">
+                              {draftMatchesProfile.title}
+                            </p>
+                            <p className="truncate font-mono-num text-[11px] font-medium text-slate-300 tabular-nums">
+                              <span className={draftMatchesProfile.pausedAtMs !== null ? 'text-amber-300' : undefined}>
+                                {draftMatchesProfile.pausedAtMs !== null
+                                  ? `⏸ ${formatTimer(elapsedSec)}`
+                                  : formatTimer(elapsedSec)}
+                              </span>
+                              <span> · {progress.completedSets}/{setCount(progress.totalSets)}</span>
+                              <span className="hidden sm:inline"> · {progress.totalVolumeKg.toLocaleString()} kg</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            transition={D3_PRESS_TRANSITION}
+                            aria-expanded={floorMenuOpen}
+                            aria-label="Workout options menu"
+                            onClick={() => {
+                              triggerGymHaptic('tap');
+                              setFloorMenuOpen((v) => !v);
+                            }}
+                            className={`flex size-10 items-center justify-center rounded-xl transition-colors ${
+                              floorMenuOpen
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                            }`}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </motion.button>
+
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            transition={D3_PRESS_TRANSITION}
+                            onClick={() => onUpdateDraft((d) => toggleDraftPause(d, Date.now()))}
+                            aria-label={draftMatchesProfile.pausedAtMs !== null ? 'Resume timer' : 'Pause timer'}
+                            className="flex size-10 items-center justify-center rounded-xl bg-white/10 text-slate-100 hover:bg-white/20"
+                          >
+                            {draftMatchesProfile.pausedAtMs !== null ? (
+                              <Play className="h-4 w-4 text-blue-400" />
+                            ) : (
+                              <Pause className="h-4 w-4" />
+                            )}
+                          </motion.button>
+
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.94 }}
+                            transition={D3_PRESS_TRANSITION}
+                            onClick={() => setReview('finish')}
+                            className="min-h-10 rounded-xl bg-white/12 px-2.5 text-xs font-bold text-blue-300 hover:bg-blue-600 hover:text-white sm:px-3"
+                          >
+                            Finish
+                          </motion.button>
+                        </div>
+                      </div>
+
+                      {/* Consolidated Row 2: Voice Mic | Quick Swap | Primary Complete Set CTA */}
+                      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                         {/* Walkie-Talkie Hold-to-Talk Mic Button */}
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.93 }}
+                          transition={D3_PRESS_TRANSITION}
                           data-testid="push-to-talk-mic"
                           onPointerDown={(e) => {
                             e.preventDefault();
@@ -2389,18 +2603,20 @@ export const TrainView: React.FC<TrainViewProps> = ({
                           }}
                           aria-label="Hold to speak voice command (walkie-talkie style)"
                           title="Hold to speak (e.g. '85 for 6, felt heavy')"
-                          className={`flex size-[44px] shrink-0 items-center justify-center rounded-xl transition-all select-none touch-none ${
+                          className={`flex size-[46px] shrink-0 items-center justify-center rounded-xl transition-colors select-none touch-none ${
                             voiceListening
                               ? 'scale-105 bg-rose-600 text-white ring-2 ring-rose-400'
-                              : 'bg-white/12 text-white hover:bg-white/20 active:scale-95'
+                              : 'bg-white/12 text-white hover:bg-white/20'
                           }`}
                         >
                           <Mic className="h-4 w-4" />
-                        </button>
+                        </motion.button>
 
                         {/* Quick Swap in Thumb Zone */}
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.93 }}
+                          transition={D3_PRESS_TRANSITION}
                           aria-label={`Swap ${currentExercise.name}`}
                           onClick={() => {
                             triggerGymHaptic('tap');
@@ -2408,28 +2624,35 @@ export const TrainView: React.FC<TrainViewProps> = ({
                             setPickerSearch('');
                             setPickerMode('swap');
                           }}
-                          className="hidden size-[44px] shrink-0 items-center justify-center rounded-xl min-[380px]:flex bg-white/10 text-slate-200 hover:bg-white/20 active:scale-95"
+                          className="hidden size-[46px] shrink-0 items-center justify-center rounded-xl min-[380px]:flex bg-white/10 text-slate-200 hover:bg-white/20"
                         >
                           <ArrowLeftRight className="h-4 w-4" />
-                        </button>
+                        </motion.button>
 
                         {!curAllDone && curActiveRow ? (
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.98 }}
+                            transition={D3_PRESS_TRANSITION}
                             data-testid="dock-complete-set"
                             onClick={() => draftMatchesProfile.pausedAtMs!==null
                               ? onUpdateDraft(d=>toggleDraftPause(d,Date.now()))
                               : handleCompleteSetForExercise(currentExercise,curActiveIdx,true)}
-                            className="flex min-h-[48px] min-w-0 flex-1 flex-col items-center justify-center rounded-xl bg-blue-600 px-1 py-1 text-xs font-bold text-white shadow-sm active:scale-[0.98] sm:flex-row sm:gap-2 sm:px-3"
+                            className="flex min-h-[46px] min-w-0 flex-1 flex-col items-center justify-center rounded-xl bg-blue-600 px-2 py-1 text-xs font-bold text-white shadow-sm hover:bg-blue-500 sm:flex-row sm:gap-2 sm:px-3"
                           >
-                            <span className="max-w-full [overflow-wrap:anywhere]">{draftMatchesProfile.pausedAtMs!==null?'Resume workout':'Complete Set '+(curActiveIdx+1)}</span>
-                            <span className="max-w-full font-mono-num text-sm tabular-nums [overflow-wrap:anywhere]">
+                            <RollingLabel
+                              text={draftMatchesProfile.pausedAtMs !== null ? 'Resume workout' : `Complete Set ${curActiveIdx + 1}`}
+                              className="max-w-full"
+                            />
+                            <span className="max-w-full font-mono-num text-sm tabular-nums text-blue-100 [overflow-wrap:anywhere]">
                               {formatPerformance(measureSet(currentExercise,curActiveRow))}
                             </span>
-                          </button>
+                          </motion.button>
                         ) : hasNextEx ? (
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.98 }}
+                            transition={D3_PRESS_TRANSITION}
                             onClick={() => {
                               triggerGymHaptic('tap');
                               onUpdateDraft((d) => ({
@@ -2438,32 +2661,34 @@ export const TrainView: React.FC<TrainViewProps> = ({
                                 updatedAtMs: Date.now(),
                               }));
                             }}
-                            className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white active:scale-[0.98] transition-transform"
+                            className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
                           >
                             <span>Next Exercise</span>
                             <ArrowRight className="h-4 w-4" />
-                          </button>
+                          </motion.button>
                         ) : (
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.98 }}
+                            transition={D3_PRESS_TRANSITION}
                             onClick={() => setReview('finish')}
-                            className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white active:scale-[0.98] transition-transform"
+                            className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-500"
                           >
                             <CheckCircle2 className="h-4 w-4" />
                             <span>Finish &amp; Save</span>
-                          </button>
+                          </motion.button>
                         )}
                       </div>
                     </div>
                   </div>
                 );
               })()}
-            </div>
+            </motion.div>
           )}
-        </>
+        </AnimatePresence>
       )}
 
-      {subTab==='player' && !review && <VoiceWorkout sessionKey={String(draftMatchesProfile?.updatedAtMs||scheduledDay.dayIndex)} run={command=>{
+      {subTab==='player' && !review && <VoiceWorkout sessionKey={String(draftMatchesProfile?.updatedAtMs||scheduledDay.dayIndex)} hasActiveWorkout={Boolean(draftMatchesProfile && showPlayer)} run={command=>{
         if(command==='start workout'&&!draftMatchesProfile){startPlanDay(scheduledDay);return 'Starting workout.';}
         if(!draftMatchesProfile||!currentExercise)return 'Choose a workout first.';
         if(command==='pause workout'||command==='resume workout'){

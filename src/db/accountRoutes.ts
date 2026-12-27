@@ -1,3 +1,4 @@
+import {installHouseholdFeed, pairFor} from './householdFeed.ts';
 import type { Express, RequestHandler, Response } from 'express';
 import {randomUUID} from 'node:crypto';
 import {createPool} from './index.ts';
@@ -48,17 +49,24 @@ export function installAccountRoutes(app:Express, limit:(n:number, ms:number)=>R
     return res.json({email});
   }));
   app.use('/api/account', requireAuth, limit(90,60_000));
+  installHouseholdFeed(app);
   app.get('/api/account/snapshot',wrap(async(req,res)=>{
     const uid = req.user!.uid;
     await pool.query('INSERT INTO gymie_accounts(uid) VALUES($1) ON CONFLICT DO NOTHING',[uid]);
-    const {rows} = await pool.query('SELECT username,revision,snapshot,updated_at FROM gymie_accounts WHERE uid=$1',[uid]);
-    res.json({...rows[0],profile:req.household!.defaultProfileKey});
+    const pair = pairFor(req);
+    const {rows} = await pool.query('SELECT username,revision,snapshot ? \'__household\' AS paired,snapshot - \'__household\' AS snapshot,updated_at FROM gymie_accounts WHERE uid=$1',[uid]);
+    res.json({...rows[0],pairOnSync:!!pair && !!rows[0].snapshot && !rows[0].paired,profile:req.household!.defaultProfileKey});
   }));
   app.put('/api/account/snapshot',wrap(async(req,res)=>{
     const {snapshot,revision} = req.body ?? {};
     if (!Number.isSafeInteger(revision) || revision < 0 || !validSnapshot(snapshot)) return invalid(res);
-    const r = await pool.query('UPDATE gymie_accounts SET snapshot=$1,revision=revision+1,updated_at=now() WHERE uid=$2 AND revision=$3 RETURNING revision',
-      [snapshot,req.user!.uid,revision]);
+    const pair = pairFor(req);
+    const r = await pool.query(`UPDATE gymie_accounts SET
+      snapshot=$1::jsonb || CASE WHEN $4::jsonb IS NULL THEN '{}'::jsonb ELSE
+        jsonb_build_object('__household',$4::jsonb || jsonb_build_object('share',
+          coalesce(snapshot->'__household'->'share','true'::jsonb))) END,
+      revision=revision+1,updated_at=now() WHERE uid=$2 AND revision=$3 RETURNING revision`,
+      [JSON.stringify(snapshot),req.user!.uid,revision,pair?JSON.stringify(pair):null]);
     if (!r.rowCount) return res.status(409).json({error:'There is a newer copy on another device.'});
     res.json(r.rows[0]);
   }));

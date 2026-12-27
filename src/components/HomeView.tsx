@@ -188,7 +188,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
 
-  const [videosOpen, setVideosOpen] = useState(false);
+  const [videosOpen, setVideosOpen] = useState(true);
   const now = new Date();
   const todayIndex = (now.getDay()+6)%7;
   const dateFor = (index:number) => new Date(now.getFullYear(), now.getMonth(), now.getDate()+index-todayIndex,12);

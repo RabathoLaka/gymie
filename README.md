@@ -10,11 +10,15 @@ The Studio and Pages editions use the same React source, catalogue, reporting mo
 
 Use Node 22.12+ and npm. Install the lockfile with `npm ci`.
 
-* `npm run build` produces the local-only Pages files and `dist`. Publish the repository root from main. The build ignores the private Maps browser key.
+* `npm run build:pages` produces the local-only Pages files and `dist`. Publish the repository root from main. The build ignores the private Maps browser key.
 * `npm run build:private` produces only the private `dist`. Serve it with `npm start` on an authenticated server. Studio uses `npm run dev` for the same production bundle on its assigned port. Keep the Studio Firebase configuration, host settings, credentials and database outside Git.
 * `npm run check` and `npm test` are release checks. See [device and server setup](native/README.md), [product scope](SPEC.md) and [release notes](PROJECT_STATE.md).
 
+The default build selects the household bundle in Studio when the host provides its Firebase configuration. The public checkout defaults to the device edition. For the two phones install the same household server URL, using a separate verified sign-in on each.
+
 ## Data and accounts
+
+A verified member syncs automatically unless they previously paused it. Reports shows the last seven days of activity, today’s nutrition totals and community photos for the two assigned accounts. Opening photos fetches the images. Each member can pause sharing separately. Private notes and GPS tracks stay out of the partner feed. Stored legacy password identities remain separate from verified accounts.
 
 The legacy storage key stays in place for continuity. Account → Transfer or back up Gymie exports a portable JSON file. Use the original browser for legacy exports. Confirm ownership before restoring, and pause sync during imports. Studio’s previous unscoped browser storage stays intact. A signed-in account gets an isolated workspace. For authorised, profile-specific legacy SQL imports, confirm the original two assignments and configure `GYMIE_STUDIO_ROLES_CONFIRMED=true` on the private host. Existing records are kept. Never put an export in the repository.
 

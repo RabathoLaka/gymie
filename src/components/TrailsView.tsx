@@ -23,7 +23,7 @@ import {
   Trash2,
   WifiOff,
 } from 'lucide-react';
-import { JHB_TRAILS } from '../data/gymieData';
+import { BRAND_ASSETS, JHB_TRAILS } from '../data/gymieData';
 import type {
   HouseholdProfile,
   JhbTrail,
@@ -1130,16 +1130,35 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
         )}
       </section>
 
-      <details ref={savedRoutesSectionRef} id="saved-hiking-routes" className="group/trails scroll-mt-24 rounded-2xl bg-white dark:bg-slate-900">
+      <details ref={savedRoutesSectionRef} id="saved-hiking-routes" open className="group/trails scroll-mt-24 overflow-hidden rounded-3xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2.5 px-4 text-sm font-bold">
           <Mountain className="size-4 text-blue-600 dark:text-blue-300" />
           Saved hiking routes
           <ChevronDown className="ml-auto size-4 group-open/trails:rotate-180" />
         </summary>
         <section aria-label="Hiking routes and discovery" className="space-y-3 px-4 pb-4">
+          <div className="relative h-28 overflow-hidden rounded-2xl bg-slate-900 sm:h-36">
+            <img
+              src={BRAND_ASSETS.jhbTrails}
+              alt="Outdoor trail ridge and scenic hiking path"
+              className="h-full w-full object-cover object-center"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent"
+            />
+            <div className="absolute inset-x-3 bottom-2.5 text-white">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
+                Outdoor Trail Guides
+              </p>
+              <p className="text-xs text-slate-100">
+                Load a local route guide or repeat an activity from history.
+              </p>
+            </div>
+          </div>
           <div className="space-y-2">
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Load a local guide or repeat an activity from history. Trail lines are approximate. Check access and follow posted signs.
+              Trail lines are approximate. Check access and follow posted signs.
             </p>
             {/* Difficulty filter */}
             <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-50 p-1 dark:bg-slate-800">

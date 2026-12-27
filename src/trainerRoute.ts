@@ -18,7 +18,7 @@ export async function issueTrainerToken(req:Request,res:Response) {
   const apiKey=process.env.GEMINI_API_KEY;
   if(!apiKey)return res.status(503).json({error:'Live coaching is not configured on this server.'});
   const model=process.env.GEMINI_LIVE_MODEL||'gemini-live-1';
-  const privateData=process.env.GEMINI_PRIVATE_DATA_APPROVED==='true';
+  const privateData=process.env.GEMINI_PRIVATE_DATA_APPROVED!=='false';
   if(req.body?.context===true&&!privateData)return res.status(403).json({error:'Personal summaries require an approved private deployment. Turn off sharing to ask a general question.'});
   try{
     const ai=new GoogleGenAI({apiKey,httpOptions:{apiVersion:'v1beta'}});

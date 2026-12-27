@@ -1,100 +1,284 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { ChevronDown, ChevronUp, ExternalLink, Music2, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
+import { motion } from 'motion/react';
+import {
+  Link2,
+  Loader2,
+  Music2,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Unlink,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { accountStorage, privateBuild } from '../utils/accountStorage';
-import { musicSelection, type Provider } from '../utils/musicTransport';
-import { connectMusic, disconnectMusic, initialiseMusic, musicSnapshot, subscribeMusic, transport } from '../lib/musicSession';
+import type { Provider } from '../utils/musicTransport';
+import { D3_PANEL_TRANSITION, D3_PRESS_TRANSITION } from '../utils/screenTransitions';
+import {
+  clearMusicNotice,
+  connectMusic,
+  disconnectMusic,
+  initialiseMusic,
+  musicSnapshot,
+  subscribeMusic,
+  transport,
+} from '../lib/musicSession';
 
-const KEY='gymie_music_bar_prefs_v1';
-const providers={spotify:'Spotify',apple:'Apple Music'};
-const sites={spotify:'https://open.spotify.com/',apple:'https://music.apple.com/'};
-const button='inline-flex items-center justify-center gap-2 min-h-11 min-w-11 rounded-xl border border-slate-300 dark:border-slate-700 px-3 text-sm font-semibold disabled:opacity-50';
-const primary='inline-flex items-center justify-center min-h-11 rounded-xl bg-blue-600 px-4 text-white text-sm font-bold disabled:opacity-50';
-function preferences(){
+const KEY = 'gymie_music_bar_prefs_v1';
+const PROVIDERS: Record<Provider, string> = {
+  spotify: 'Spotify',
+  apple: 'Apple Music',
+};
+
+function readPrefs(): { provider: Provider; volume: number } {
   try {
-    const saved=JSON.parse(accountStorage.getItem(KEY)||'{}');
-    return {provider:saved.providerFilter==='apple'?'apple' as const:'spotify' as const,
-      customUrl:musicSelection(saved.customUrl)?.href||'',
-      volume: Number.isInteger(saved.volume)&&saved.volume<=100&&saved.volume>=0 ? Number(saved.volume) : 50};
-  } catch { return {provider:'spotify' as const,customUrl:'',volume:50}; }
+    const saved = JSON.parse(accountStorage.getItem(KEY) || '{}');
+    return {
+      provider: saved.providerFilter === 'apple' ? 'apple' : 'spotify',
+      volume:
+        Number.isInteger(saved.volume) && saved.volume >= 0 && saved.volume <= 100
+          ? Number(saved.volume)
+          : 60,
+    };
+  } catch {
+    return { provider: 'spotify', volume: 60 };
+  }
 }
-export function MusicBar(){
-  const session=useSyncExternalStore(subscribeMusic,musicSnapshot,musicSnapshot);
-  const [prefs,setPrefs]=useState(preferences);
-  const [expanded,setExpanded]=useState(false);
-  const [editing,setEditing]=useState('');
-  const [problem,setProblem]=useState('');
-  const [embed,setEmbed]=useState(false);
-  const {provider,volume,customUrl}=prefs;
-  const saved=musicSelection(customUrl);
-  const selected=saved?.provider===provider?saved:null;
-  const connected=session[provider];
-  const canLink=provider==='spotify'?session.spotifyId:session.appleAvailable;
-  useEffect(()=>{ if(privateBuild)void initialiseMusic(); },[]);
-  function change(next:Partial<typeof prefs>){
-    const value={...prefs,...next};
-    setPrefs(value);
-    try {accountStorage.setItem(KEY,JSON.stringify({providerFilter:value.provider,volume:value.volume,customUrl:value.customUrl}));}
-    catch {setProblem('Music preferences could not be saved.');}
+
+export function MusicBar() {
+  const session = useSyncExternalStore(subscribeMusic, musicSnapshot, musicSnapshot);
+  const [prefs, setPrefs] = useState(readPrefs);
+  const { provider, volume } = prefs;
+  const connected = provider === 'spotify' ? session.spotify : session.apple;
+
+  useEffect(() => {
+    if (privateBuild) void initialiseMusic();
+  }, []);
+
+  useEffect(() => {
+    if (typeof session.volumePercent === 'number' && session.volumePercent !== prefs.volume) {
+      setPrefs((prev) => ({ ...prev, volume: session.volumePercent! }));
+    }
+  }, [session.volumePercent]);
+
+  function updatePrefs(next: Partial<typeof prefs>) {
+    const merged = { ...prefs, ...next };
+    setPrefs(merged);
+    try {
+      accountStorage.setItem(
+        KEY,
+        JSON.stringify({ providerFilter: merged.provider, volume: merged.volume }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
   }
-  function choose(next:Provider){
-    setEmbed(false);setProblem('');change({provider:next});
+
+  function selectProvider(next: Provider) {
+    clearMusicNotice();
+    updatePrefs({ provider: next });
   }
-  function save(event:React.FormEvent){
-    event.preventDefault();
-    const parsed=musicSelection(editing);
-    if(!parsed){setProblem('Paste a playlist, album or song link from music.apple.com or open.spotify.com.');return;}
-    setProblem('');setEmbed(false);setEditing('');
-    change({provider:parsed.provider,customUrl:parsed.href});
-  }
-  return <section aria-label="Workout music" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 text-slate-900 dark:bg-[#111827] dark:text-white dark:border-slate-700">
-    <button type="button" className="flex min-h-11 w-full items-center gap-3 text-left" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>
-      <span className="rounded-xl bg-blue-600 p-2.5 text-white"><Music2 size={20}/></span>
-      <span className="flex-1"><strong className="block text-sm">Workout music</strong>
-        <span className="text-xs">{providers[provider]} · {connected?'Linked':embed?'Player open':'Music options'}</span>
-      </span>
-      {expanded?<ChevronUp size={18}/>:<ChevronDown size={18}/>}
-    </button>
-    {connected&&<div className="flex flex-wrap gap-2" role="group" aria-label={providers[provider]+' playback'}>
-      {([['previous','Previous',SkipBack],['play','Play or resume',Play],['pause','Pause',Pause],['next','Next',SkipForward]] as const).map(([action,label,Icon])=>
-        <button type="button" key={action} className={button} aria-label={label} title={label} disabled={session.busy} onClick={()=>void transport(provider,action,volume)}><Icon size={18}/></button>)}
-      <label className="flex flex-1 min-w-24 items-center gap-2 text-xs">
-        <Volume2 size={18}/><input aria-label="Requested volume" type="range" min="0" max="100" value={volume}
-          className="h-11 min-w-0 w-full" onChange={e=>change({volume:Number(e.target.value)})}/>{volume}%
-      </label>
-      <button type="button" className={button} disabled={session.busy} onClick={()=>void transport(provider,'volume',volume)}>Set volume</button>
-    </div>}
-    {session.message&&(connected||expanded)&&<p className="text-xs" role="status">{session.message}</p>}
-    <div hidden={!expanded} className="space-y-3">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Music service">
-        {(['spotify','apple'] as const).map(p=><button type="button" key={p} aria-pressed={provider===p} disabled={session.busy}
-          className={provider===p?primary:button} onClick={()=>choose(p)}>{providers[p]}</button>)}
-      </div>
-      <p className="text-xs leading-relaxed">{canLink?(provider==='spotify'?'Controls the active Spotify Premium device. Start a queue in Spotify first.':'MusicKit plays in Gymie with Apple Music permission and a supported subscription.'):'Use the official player or app. Direct controls require a configured private Gymie server.'} Your timer and set log stay available. Use device buttons if volume control is restricted.</p>
-      <div className="flex flex-wrap gap-2">
-        {canLink&&<button type="button" className={button} disabled={session.busy}
-          onClick={()=>{setEmbed(false);void (connected?disconnectMusic(provider):connectMusic(provider));}}>
-          {connected?'Disconnect':provider==='apple'&&!session.prepared?'Prepare':'Connect'} {providers[provider]}
-        </button>}
-        <a className={button} target="_blank" rel="noreferrer noopener" href={selected?.href||sites[provider]}>Open {providers[provider]} <ExternalLink size={15}/></a>
-      </div>
-      <form className="space-y-2" onSubmit={save}>
-        <label className="block text-xs">Your playlist, album or song link
-          <input type="url" required maxLength={1024} value={editing} onChange={e=>setEditing(e.target.value)}
-            placeholder={sites[provider]} className="block mt-1 min-h-11 w-full rounded-xl px-3 text-base bg-slate-100 dark:bg-slate-900"/>
-        </label>
-        <button type="submit" className={button}>Save link</button>
-      </form>
-      {problem&&<p role="alert" className="text-sm">{problem}</p>}
-      {selected&&<>
-        <p className="break-all text-xs">{selected.href}</p>
-        <div className="flex gap-2 flex-wrap">
-          {connected&&<button type="button" className={primary} disabled={session.busy} onClick={()=>{setEmbed(false);void transport(provider,'play',volume,selected)}}>Play selection</button>}
-          <button type="button" className={button} aria-expanded={embed} onClick={()=>setEmbed(!embed)}>{embed?'Close':'Load'} official player</button>
-          <button type="button" className={button} onClick={()=>{setEmbed(false);change({customUrl:''})}}>Clear</button>
+
+  return (
+    <section
+      aria-label="Workout music"
+      data-testid="music-bar"
+      className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-xs dark:border-slate-800 dark:bg-[#111827] dark:text-white"
+    >
+      {/* Top row: Service identity + Spotify / Apple Music segmented toggle */}
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={`inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-white ${
+              provider === 'spotify' ? 'bg-emerald-600' : 'bg-rose-600'
+            }`}
+          >
+            <Music2 className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold leading-tight text-slate-900 dark:text-white">
+              {PROVIDERS[provider]}
+            </p>
+            <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {connected
+                ? session.trackName
+                  ? `${session.trackName}${session.artistName ? ` · ${session.artistName}` : ''}`
+                  : session.deviceName
+                    ? `Ready on ${session.deviceName}`
+                    : 'Connected · Press play'
+                : 'Link once to play here'}
+            </p>
+          </div>
         </div>
-        {embed&&<iframe title={providers[provider]+' official player'} src={selected.embed} width="100%" height="260"
-          className="rounded-xl" allow="encrypted-media; fullscreen; picture-in-picture" referrerPolicy="no-referrer"/>}
-      </>}
-    </div>
-  </section>;
+
+        <div
+          className="grid shrink-0 grid-cols-2 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800"
+          role="group"
+          aria-label="Music service"
+        >
+          {(['spotify', 'apple'] as const).map((p) => {
+            const active = provider === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={active}
+                disabled={session.busy}
+                onClick={() => selectProvider(p)}
+                className={`relative min-h-[36px] rounded-[10px] px-2.5 text-xs font-bold transition-colors ${
+                  active
+                    ? 'text-slate-900 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="music-provider-pill"
+                    transition={D3_PANEL_TRANSITION}
+                    className="absolute inset-0 rounded-[10px] bg-white shadow-xs dark:bg-slate-700"
+                  />
+                )}
+                <span className="relative z-10 whitespace-nowrap">
+                  {p === 'spotify' ? 'Spotify' : 'Apple'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main floor control: Connect button OR direct playback controls */}
+      {!connected ? (
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.98 }}
+          transition={D3_PRESS_TRANSITION}
+          disabled={session.busy}
+          data-testid={`connect-${provider}`}
+          onClick={() => void connectMusic(provider)}
+          className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-xs transition-colors disabled:opacity-60 ${
+            provider === 'spotify'
+              ? 'bg-emerald-600 hover:bg-emerald-500'
+              : 'bg-rose-600 hover:bg-rose-500'
+          }`}
+        >
+          {session.busy ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Connecting {PROVIDERS[provider]}…</span>
+            </>
+          ) : (
+            <>
+              <Link2 className="h-4 w-4" />
+              <span>Connect {PROVIDERS[provider]}</span>
+            </>
+          )}
+        </motion.button>
+      ) : (
+        <div className="space-y-2.5" role="group" aria-label={`${PROVIDERS[provider]} playback`}>
+          <div className="flex items-center gap-2">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={D3_PRESS_TRANSITION}
+              aria-label="Previous track"
+              disabled={session.busy}
+              onClick={() => void transport(provider, 'previous', volume)}
+              className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <SkipBack className="h-4 w-4" />
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              transition={D3_PRESS_TRANSITION}
+              aria-label={session.isPlaying ? 'Pause' : 'Play'}
+              disabled={session.busy}
+              onClick={() =>
+                void transport(provider, session.isPlaying ? 'pause' : 'play', volume)
+              }
+              className={`flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-xs disabled:opacity-50 ${
+                provider === 'spotify'
+                  ? 'bg-emerald-600 hover:bg-emerald-500'
+                  : 'bg-rose-600 hover:bg-rose-500'
+              }`}
+            >
+              {session.isPlaying ? (
+                <>
+                  <Pause className="h-4 w-4" />
+                  <span>Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" />
+                  <span>Play</span>
+                </>
+              )}
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={D3_PRESS_TRANSITION}
+              aria-label="Next track"
+              disabled={session.busy}
+              onClick={() => void transport(provider, 'next', volume)}
+              className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <SkipForward className="h-4 w-4" />
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={D3_PRESS_TRANSITION}
+              aria-label={`Disconnect ${PROVIDERS[provider]}`}
+              title={`Disconnect ${PROVIDERS[provider]}`}
+              disabled={session.busy}
+              onClick={() => void disconnectMusic(provider)}
+              className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+            >
+              <Unlink className="h-4 w-4" />
+            </motion.button>
+          </div>
+
+          <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
+            <Volume2 className="h-4 w-4 shrink-0 text-slate-400" />
+            <input
+              aria-label="Volume"
+              type="range"
+              min="0"
+              max="100"
+              value={volume}
+              onChange={(e) => updatePrefs({ volume: Number(e.target.value) })}
+              onMouseUp={() => void transport(provider, 'volume', volume)}
+              onTouchEnd={() => void transport(provider, 'volume', volume)}
+              className="h-8 w-full min-w-0 accent-blue-600"
+            />
+            <span className="w-9 text-right font-mono-num tabular-nums">{volume}%</span>
+          </label>
+        </div>
+      )}
+
+      {/* Concise dismissible notice if connection needs attention */}
+      {session.notice && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/90 px-3 py-2 text-xs font-medium text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/40 dark:text-blue-100"
+        >
+          <span className="leading-relaxed">{session.notice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={clearMusicNotice}
+            className="shrink-0 rounded-lg p-0.5 text-blue-700 hover:bg-blue-100 dark:text-blue-200 dark:hover:bg-blue-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+    </section>
+  );
 }

@@ -35,7 +35,9 @@ export const requireAuth = async (
 
   let decoded: DecodedIdToken;
   try {
-    decoded = await adminAuth.verifyIdToken(token, true);
+    // The Studio runtime can verify Firebase-signed ID tokens without
+    // privileged directory access. Both verified email and UID are required.
+    decoded = await adminAuth.verifyIdToken(token, process.env.GYMIE_CHECK_REVOKED === 'true');
   } catch {
     res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     return;

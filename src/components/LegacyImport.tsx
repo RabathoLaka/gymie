@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { auth, authFetch } from '../lib/firebase';
+import { getActiveUser, authFetch } from '../lib/firebase';
 import { accountStorage, privateBuild } from '../utils/accountStorage';
 import { importGymieBackup } from '../utils/v13Import';
 import { INITIAL_PROFILES } from '../data/gymieData';
@@ -14,12 +14,13 @@ export function LegacyImport(){
   const [photos,setPhotos]=useState(false);
   const [busy,setBusy]=useState(false);
   const [message,say]=useState('');
-  if(!privateBuild || !auth?.currentUser?.emailVerified) return null;
-  const uid=auth.currentUser.uid;
+  const currentUser = getActiveUser();
+  if(!privateBuild || !currentUser?.emailVerified) return null;
+  const uid=currentUser.uid;
 
   async function read(accept:boolean) {
-    if(busy || uid!==auth?.currentUser?.uid)return;
-    if(accept && (!preview || !window.confirm('Merge only this Studio profile into this device and reload Gymie? Private sync will pause until you enable it again. Existing records and active sessions stay on this device.')))return;
+    if(busy || uid!==getActiveUser()?.uid)return;
+    if(accept && (!preview || !window.confirm('Merge only this Studio profile into this device and reload Gymie? Sync will pause until you enable it again. Existing records and active sessions stay on this device.')))return;
     setBusy(true);say('');
     try {
       const res=await authFetch('/api/legacy/studio',accept?{
@@ -31,7 +32,7 @@ export function LegacyImport(){
         return;
       }
       const data=await res.json();
-      if(auth?.currentUser?.uid!==uid)return;
+      if(getActiveUser()?.uid!==uid)return;
       if(!accept){
         showPreview(data);setPhotos(false);return;
       }

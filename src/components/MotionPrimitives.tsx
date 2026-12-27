@@ -8,6 +8,8 @@ import {
   type PanInfo,
 } from 'motion/react';
 import {
+  D3_ROLL_TRANSITION,
+  D3_SETTLE_EASE,
   SHEET_BACKDROP_TRANSITION,
   SHEET_SPRING_TRANSITION,
   TACTILE_SPRING,
@@ -78,6 +80,44 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
 };
 
 /**
+ * D3motion local rolling label: clips strictly to the label baseline so the
+ * previous string rises out as the new one enters below without shifting the
+ * surrounding button, icon, or card geometry.
+ */
+interface RollingLabelProps {
+  text: string;
+  className?: string;
+}
+
+export const RollingLabel: React.FC<RollingLabelProps> = ({
+  text,
+  className = '',
+}) => {
+  const prefersReduced = useReducedMotion();
+
+  if (prefersReduced) {
+    return <span className={`inline-block ${className}`}>{text}</span>;
+  }
+
+  return (
+    <span className={`relative inline-grid overflow-hidden align-middle ${className}`}>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={text}
+          initial={{ y: '85%', opacity: 0 }}
+          animate={{ y: '0%', opacity: 1 }}
+          exit={{ y: '-85%', opacity: 0 }}
+          transition={D3_ROLL_TRANSITION}
+          className="col-start-1 row-start-1 block"
+        >
+          {text}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+};
+
+/**
  * GPU-composited spring progress bar using scaleX (no layout reflow).
  */
 interface SpringProgressBarProps {
@@ -99,7 +139,7 @@ export const SpringProgressBar: React.FC<SpringProgressBarProps> = ({
       <motion.div
         initial={{ scaleX: 0 }}
         animate={{ scaleX: clamped / 100 }}
-        transition={{ type: 'spring', stiffness: 180, damping: 24, mass: 0.7 }}
+        transition={{ type: 'spring', stiffness: 190, damping: 26, mass: 0.7 }}
         className={`h-full w-full origin-left rounded-full ${barClassName}`}
       />
     </div>
@@ -107,7 +147,7 @@ export const SpringProgressBar: React.FC<SpringProgressBarProps> = ({
 };
 
 /**
- * Smooth spring-animated collapsible container for drawers, forms, and tips.
+ * Smooth spring-animated collapsible container for drawers, forms, rest controls, and tips.
  */
 interface CollapsibleSectionProps {
   open: boolean;
@@ -125,13 +165,13 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
       {open && (
         <motion.div
           key="collapsible-body"
-          initial={{ opacity: 0, height: 0, y: -6 }}
+          initial={{ opacity: 0, height: 0, y: -4 }}
           animate={{ opacity: 1, height: 'auto', y: 0 }}
           exit={{ opacity: 0, height: 0, y: -4 }}
           transition={{
-            height: { type: 'spring', stiffness: 360, damping: 34, mass: 0.75 },
-            opacity: { duration: 0.18, ease: [0.16, 1, 0.3, 1] },
-            y: { type: 'spring', stiffness: 400, damping: 32 },
+            height: { duration: 0.28, ease: D3_SETTLE_EASE },
+            opacity: { duration: 0.18, ease: D3_SETTLE_EASE },
+            y: { duration: 0.24, ease: D3_SETTLE_EASE },
           }}
           className={`overflow-hidden ${className}`}
         >

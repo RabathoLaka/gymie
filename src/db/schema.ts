@@ -162,10 +162,13 @@ export const usersRelations = relations(users, ({ many }) => ({
   trailSessions: many(trailSessions),
 }));
 
-// Isolated Firebase workspaces. A challenge membership exposes only user-selected aggregates.
+// Isolated user workspaces. Firebase identities only. Legacy account columns remain for data retention.
 export const accounts = pgTable('gymie_accounts', {
   uid: text('uid').primaryKey(),
   username: text('username').unique(),
+  email: text('email').unique(),
+  passwordHash: text('password_hash'),
+  displayName: text('display_name'),
   revision: integer('revision').notNull().default(0),
   snapshot: jsonb('snapshot'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

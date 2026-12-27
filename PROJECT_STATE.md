@@ -8,7 +8,7 @@ Local profiles, onboarding, adaptive daily training, weekly routines, exercise g
 
 ## Private operation
 
-Use the private build on one controlled HTTPS origin with the existing Studio configuration. Preserve Firebase settings, metadata and database ownership. Apply the account and push schema in order. The verified invitation list controls access. Each account can enable sync and choose challenge totals. Existing shared SQL data needs explicit role confirmation and review. No automatic access to unrelated records is intended.
+Use the private build on one controlled HTTPS origin with the existing Studio configuration. Preserve Firebase settings, metadata and database ownership. Apply the account and push schema in order. The verified invitation list controls access. Sync starts automatically for verified accounts. Reports reads partner activity from the assigned household. Both sync and sharing have pause controls. Existing shared SQL data needs explicit role confirmation and review. No automatic access to unrelated records is intended.
 
 ## Outstanding acceptance
 

@@ -7,6 +7,7 @@ import {getWebConfig} from './src/lib/firebase-admin.ts';
 import {issueTrainerToken} from './src/trainerRoute.ts';
 // server.ts
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import http from 'http';
@@ -53,6 +54,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(cookieParser());
 
 // Security response headers (keep frameable inside AI Studio preview)
 app.use((_req, res, next) => {
@@ -101,6 +103,8 @@ const barcodeRateLimiter = createRateLimiter(40, 60_000);
 const ai = process.env.GEMINI_API_KEY ? new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
 }) : null;
+const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const ALLOW_PERSONAL_AI_CONTEXT = process.env.GEMINI_PRIVATE_DATA_APPROVED === 'true';
 
 const COACH_INSTRUCTIONS: Record<string, string> = {
   thabo:
@@ -506,7 +510,7 @@ app.get('/api/nutrition/barcode/:code', barcodeRateLimiter, async (req, res) => 
 // Server-Side Gemini AI Coach Hub (Protected to authorised household members)
 app.post('/api/ai/coach', requireAuth, aiRateLimiter, async (req: AuthRequest, res) => {
   try {
-    if (!ai || !process.env.GEMINI_MODEL) {
+    if (!ai) {
       res.status(503).json({ error: 'Gemini AI key is not configured in Settings > Secrets.' });
       return;
     }
@@ -528,7 +532,7 @@ app.post('/api/ai/coach', requireAuth, aiRateLimiter, async (req: AuthRequest, r
     const contextPrompt = `Member: ${cleanName} | Goal: ${cleanGoal} | Location: Johannesburg South, SA.\n\nQuestion: ${cleanQuestion}\n\nKeep the answer evidence-based, metric (kg, km), clear, structured in short paragraphs or bullet points, under 220 words. Never prescribe diets or workouts by blood type.`;
 
     const interaction = await ai.interactions.create({
-      model: process.env.GEMINI_MODEL,
+      model: DEFAULT_GEMINI_MODEL,
       input: contextPrompt,
       system_instruction: sysInstruction,
       generation_config: { thinking_level: 'low' },
@@ -551,7 +555,7 @@ app.post('/api/ai/coach', requireAuth, aiRateLimiter, async (req: AuthRequest, r
 // Server-Side Gemini Multimodal Snap Meal Photo Analyser (Protected to authorised household members)
 app.post('/api/ai/analyze-meal', requireAuth, aiRateLimiter, async (req: AuthRequest, res) => {
   try {
-    if (!ai || !process.env.GEMINI_MODEL) {
+    if (!ai) {
       res.status(503).json({ error: 'Gemini AI key is not configured in Settings > Secrets.' });
       return;
     }
@@ -570,7 +574,7 @@ app.post('/api/ai/analyze-meal', requireAuth, aiRateLimiter, async (req: AuthReq
     const cleanNote = String(note || '').trim().slice(0, 200);
 
     const interaction = await ai.interactions.create({
-      model: process.env.GEMINI_MODEL,
+      model: DEFAULT_GEMINI_MODEL,
       input: [
         {
           type: 'image',
@@ -615,7 +619,7 @@ app.post('/api/ai/analyze-meal', requireAuth, aiRateLimiter, async (req: AuthReq
 // Server-Side Weekly AI Coach Journal Article Refresh (Protected to authorised household members)
 app.post('/api/ai/refresh-journal', requireAuth, aiRateLimiter, async (req: AuthRequest, res) => {
   try {
-    if (!ai || !process.env.GEMINI_MODEL) {
+    if (!ai) {
       res.status(503).json({ error: 'Gemini AI key is not configured in Settings > Secrets.' });
       return;
     }
@@ -628,7 +632,7 @@ app.post('/api/ai/refresh-journal', requireAuth, aiRateLimiter, async (req: Auth
         : category;
 
     const interaction = await ai.interactions.create({
-      model: process.env.GEMINI_MODEL,
+      model: DEFAULT_GEMINI_MODEL,
       input: `Write a fresh, Johannesburg-localised weekly fitness coaching journal article for topic "${topicPrompt}" tailored for a South African couple using metric units (kg, km, ml). Mention real local context (Woolworths, Checkers, Virgin Active, Klipriviersberg, Emmarentia, Kauai, rooibos, lean biltong where relevant). Never prescribe diets or training by blood type.`,
       system_instruction: 'Write concise, evidence-based editorial sports coaching in South African / UK English. Return strict JSON.',
       generation_config: { thinking_level: 'low' },
@@ -849,8 +853,8 @@ app.post('/api/ai/coaching-team', requireAuth, aiRateLimiter, async (req: AuthRe
         ? parseAgentRole(body.preferredRole)
         : 'auto';
 
-    if (body.allowContext === true && process.env.GEMINI_PRIVATE_DATA_APPROVED !== 'true') {res.status(403).json({error:'Personal context is disabled on this server. Turn it off to ask a general question.'});return;}
-    const { safeCatalog, safeActiveWorkout, compactContext } = sanitizeCoachingContext(process.env.GEMINI_PRIVATE_DATA_APPROVED === "true" && body.allowContext === true ? body.context : {catalog: (body.context as any)?.catalog});
+    if (body.allowContext === true && !ALLOW_PERSONAL_AI_CONTEXT) {res.status(403).json({error:'Personal context is disabled on this server. Turn it off to ask a general question.'});return;}
+    const { safeCatalog, safeActiveWorkout, compactContext } = sanitizeCoachingContext(ALLOW_PERSONAL_AI_CONTEXT && body.allowContext === true ? body.context : {catalog: (body.context as any)?.catalog});
 
     const systemInstruction = `You are the Gymie 4-Agent Personal Trainer Team grounded in credible published exercise and health research (ACSM resistance-training guidelines, CDC/WHO adult activity guidelines, NIH/NIDDK energy guidance, and USDA FoodData Central).
 Roles:
@@ -990,8 +994,8 @@ app.post('/api/ai/weekly-review', requireAuth, aiRateLimiter, async (req: AuthRe
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (body.allowContext === true && process.env.GEMINI_PRIVATE_DATA_APPROVED !== 'true') {res.status(403).json({error:'Personal context is disabled on this server. Turn it off to ask a general question.'});return;}
-    const { safeCatalog, compactContext } = sanitizeCoachingContext(process.env.GEMINI_PRIVATE_DATA_APPROVED === "true" && body.allowContext === true ? body.context : {catalog: (body.context as any)?.catalog});
+    if (body.allowContext === true && !ALLOW_PERSONAL_AI_CONTEXT) {res.status(403).json({error:'Personal context is disabled on this server. Turn it off to ask a general question.'});return;}
+    const { safeCatalog, compactContext } = sanitizeCoachingContext(ALLOW_PERSONAL_AI_CONTEXT && body.allowContext === true ? body.context : {catalog: (body.context as any)?.catalog});
 
     const systemInstruction = `You are the Gymie End-of-Week Coaching Review Panel (Program Architect, Physio & Recovery Specialist, and Sports Nutrition Analyst).
 Analyse the member's real logged workouts, working weights, coaching memories, and today's food intake.
@@ -1089,7 +1093,7 @@ app.post('/api/ai/build-routine', requireAuth, aiRateLimiter, async (req: AuthRe
       .filter((c) => c.hasCodexVideo)
       .map((c) => c.id);
     const profileObj =
-      process.env.GEMINI_PRIVATE_DATA_APPROVED === 'true' && body.allowContext === true && body.profile && typeof body.profile === 'object'
+      ALLOW_PERSONAL_AI_CONTEXT && body.allowContext === true && body.profile && typeof body.profile === 'object'
         ? (body.profile as Record<string, unknown>)
         : {};
 
@@ -1239,7 +1243,7 @@ async function startServer() {
   app.get('/api/*', (_req, res) => res.status(404).json({error:'Unknown endpoint.'}));
 
   const port = Number(process.env.PORT || 3000);
-  httpServer.listen(port, process.env.BIND_ADDRESS || '127.0.0.1', () => {
+  httpServer.listen(port, process.env.BIND_ADDRESS || (process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1'), () => {
     console.log(`Gymie server listening on port ${port}`);
   });
 }
