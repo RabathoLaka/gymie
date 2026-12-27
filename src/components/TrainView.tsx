@@ -64,7 +64,6 @@ import {
   buildInitialSetsForExercise,
   completeOrToggleSet,
   countDraftProgress,
-  EFFORT_LABELS,
   findActiveSetIndex,
   formatShortTimestamp,
   getElapsedSessionSeconds,
@@ -111,8 +110,6 @@ import {
   CARD_BOUNDS_SPRING,
   SHEET_BACKDROP_TRANSITION,
   SHEET_SPRING_TRANSITION,
-  STAGGER_CONTAINER_VARIANTS,
-  STAGGER_ITEM_VARIANTS,
   TACTILE_SPRING,
 } from '../utils/screenTransitions';
 import { ExerciseFormModal } from './ExerciseFormModal';
@@ -152,7 +149,6 @@ interface TrainViewProps {
   onNavigate: (tab: AppTab) => void;
 }
 
-const EFFORT_OPTIONS: EffortLevel[] = ['Easy', 'Solid', 'Hard', 'Max'];
 const REST_SOUND_KEY = 'gymie_rest_sound_v1';
 const EXERCISE_REST_PREFS_KEY = 'gymie_ex_rest_prefs_v1';
 
@@ -205,6 +201,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
   const [showPlayer, setShowPlayer] = useState(Boolean(activeDraft));
   const [review,setReview] = useState<'finish'|'discard'|null>(null);
   const [poseOpen,setPoseOpen] = useState(false);
+  const [demoOpen, setDemoOpen] = useState(false);
   const prefsKey=EXERCISE_REST_PREFS_KEY+'_'+profile.profileKey;
   const lastDraftStartedAtRef = useRef<number | null>(activeDraft?.startedAtMs ?? null);
   const [storyThemeIdx, setStoryThemeIdx] = useState(0);
@@ -261,7 +258,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
     previousHint?: string;
   } | null>(null);
 
-  // Novice machine-setup card is visible by default during workouts; user can hide per exercise
+  // Machine setup is available alongside the demonstration.
   const [expandedSetupExIds, setExpandedSetupExIds] = useState<Set<string>>(() => new Set());
 
   // Top-bar compact '...' floor menu, per-exercise notes, and coach/physio banners
@@ -336,7 +333,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [savedSummary]);
 
-  const todayWeekdayIdx = useMemo(() => getTodayWeekdayIndex(), []);
+  const todayWeekdayIdx = getTodayWeekdayIndex();
   const draftMatchesProfile =
     activeDraft && activeDraft.profileKey === profile.profileKey ? activeDraft : null;
   const scheduledDay = weeklyPlan[selectedDayIdx] ?? weeklyPlan[0];
@@ -355,6 +352,14 @@ export const TrainView: React.FC<TrainViewProps> = ({
   const currentExercise = draftMatchesProfile
     ? draftMatchesProfile.exercises[draftMatchesProfile.currentExIndex] ?? draftMatchesProfile.exercises[0]
     : null;
+
+  const playerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setDemoOpen(false);
+    if (showPlayer && currentExercise && subTab === 'player') {
+      playerRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [showPlayer, currentExercise?.id, subTab]);
 
   const elapsedSec = draftMatchesProfile ? getElapsedSessionSeconds(draftMatchesProfile, nowMs) : 0;
   const restSecondsLeft = draftMatchesProfile ? getRestRemainingSeconds(draftMatchesProfile, nowMs) : 0;
@@ -1095,99 +1100,56 @@ export const TrainView: React.FC<TrainViewProps> = ({
     (c) => clubFilter === 'All' || c.clubBrand === clubFilter,
   );
 
+  const leadMovement = (day: WorkoutPlanDay) =>
+    day.exerciseIds.map(id => exercises.find(item => item.id === id)).find(Boolean) ?? exercisesWithCodexFirst[0];
+  const featuredMovement = currentExercise ?? leadMovement(scheduledDay);
+  const otherDays = weeklyPlan.filter(day => draftMatchesProfile || day.dayIndex !== scheduledDay.dayIndex);
   const subNavBar = (
-    <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
-      <div
-        className="flex gap-1 overflow-x-auto no-scrollbar rounded-2xl border border-slate-200 bg-white p-1 shadow-xs dark:border-slate-800 dark:bg-[#111827]"
-        role="tablist"
-        aria-label="Train sections"
-      >
-        {(
-          [
-            ['player', 'Routines'],
-            ['classes', 'Studio Classes'],
-            ['library', `Library (${exercises.length})`],
-            ['recovery', 'Recovery'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={subTab === key}
-            onClick={() => {
-              setSubTab(key);
-              if (key === 'player') setShowPlayer(false);
-            }}
-            className={`min-h-[40px] rounded-xl px-3.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-              subTab === key
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
+    <nav aria-label="Train sections" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-200 dark:border-slate-800">
+      {([
+        ['player', 'Routines'],
+        ['classes', 'Studio Classes'],
+        ['library', 'Library'],
+        ['recovery', 'Recovery'],
+      ] as const).map(([key, label]) => (
+        <button key={key} type="button"
+          aria-current={subTab === key && (key !== 'player' || routineTab === 'my') ? 'page' : undefined}
           onClick={() => {
-            setSubTab('player');
-            setShowPlayer(false);
-            setRoutineTab((prev) => (prev === 'discover' ? 'my' : 'discover'));
+            setSubTab(key);
+            if (key === 'player') {
+              setShowPlayer(false);
+              setRoutineTab('my');
+            }
           }}
-          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
-            subTab === 'player' && routineTab === 'discover'
-              ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-300'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111827] dark:text-slate-200'
-          }`}
+          className="min-h-11 border-b-2 border-transparent text-xs font-bold text-slate-600 hover:text-blue-700 aria-[current=page]:border-blue-600 aria-[current=page]:text-blue-700 sm:text-sm dark:text-slate-300 dark:hover:text-blue-300 dark:aria-[current=page]:text-blue-300"
         >
-          <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-          <span>{routineTab === 'discover' ? 'Back to My Routines' : `Discover (${CURATED_PROGRAM_TEMPLATES.length})`}</span>
+          {label}
         </button>
-        <button
-          type="button"
-          onClick={launchWarmUp}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111827] dark:text-slate-200 whitespace-nowrap shrink-0"
-        >
-          <Flame className="h-3.5 w-3.5 text-amber-500" />
-          <span>5-Min Warm-Up</span>
-        </button>
-        <button
-          type="button"
-          onClick={launchRecoveryStretch}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:border-blue-300 dark:border-slate-800 dark:bg-[#111827] dark:text-slate-200 whitespace-nowrap shrink-0"
-        >
-          <Wind className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-          <span>Mobility</span>
-        </button>
-      </div>
-    </div>
+      ))}
+      <button type="button"
+        aria-current={subTab === 'player' && routineTab === 'discover' ? 'page' : undefined}
+        onClick={() => {
+          setSubTab('player');
+          setShowPlayer(false);
+          setRoutineTab(subTab === 'player' && routineTab === 'discover' ? 'my' : 'discover');
+        }}
+        className="inline-flex min-h-11 items-center gap-1.5 text-xs font-bold text-violet-700 sm:ml-auto sm:text-sm dark:text-violet-300"
+      >
+        <Sparkles aria-hidden="true" className="size-4" />
+        {subTab === 'player' && routineTab === 'discover' ? 'Back to My Routines' : 'Discover'}
+      </button>
+      {(subTab !== 'player' || routineTab === 'discover') && <details className="relative">
+        <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold sm:text-sm">Quick start</summary>
+        <div className="flex flex-wrap gap-x-4">
+          <button type="button" onClick={launchWarmUp} className="min-h-11 text-sm font-semibold text-blue-700 dark:text-blue-300">5-min warm-up</button>
+          <button type="button" onClick={launchRecoveryStretch} className="min-h-11 text-sm font-semibold text-blue-700 dark:text-blue-300">Mobility</button>
+        </div>
+      </details>}
+    </nav>
   );
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {subTab==='player' && !review && <VoiceWorkout sessionKey={String(draftMatchesProfile?.updatedAtMs||scheduledDay.dayIndex)} run={command=>{
-        if(command==='start workout'&&!draftMatchesProfile){startPlanDay(scheduledDay);return 'Starting workout.';}
-        if(!draftMatchesProfile||!currentExercise)return 'Choose a workout first.';
-        if(command==='pause workout'||command==='resume workout'){
-          const pause=command==='pause workout';
-          if(pause===(draftMatchesProfile.pausedAtMs===null))onUpdateDraft(d=>toggleDraftPause(d,Date.now()));
-          setShowPlayer(true);
-          return pause?'Paused.':'Resumed.';
-        }
-        if(command==='finish workout'){setReview('finish');return 'Check the workout before saving.';}
-        if(command==='log set'){
-          if(draftMatchesProfile.pausedAtMs!==null)return 'Resume before logging.';
-          const index=draftMatchesProfile.setsByExId[currentExercise.id]?.findIndex(r=>!r.done)??-1;
-          if(index<0)return 'No open set.';
-          handleCompleteSetForExercise(currentExercise,index,true);
-          return 'Set logged.';
-        }
-        return 'Workout already open.';
-      }}/>}
+    <div className={showPlayer && subTab === 'player' ? 'space-y-4 pb-36' : 'space-y-5'}>
       <div role="status" className="sr-only">{draftMatchesProfile && (setCount(progress.completedSets)+' complete. '+(draftMatchesProfile.pausedAtMs!==null?'Paused.':restSecondsLeft?'Resting.':'Training.'))}</div>
       {draftMatchesProfile && review && <WorkoutReview draft={draftMatchesProfile} mode={review} close={()=>setReview(null)} save={handleFinishSession} discard={()=>{setReview(null);onDiscardDraft();}}/>}
       <PoseFormCheckModal open={poseOpen} exercise={currentExercise} onClose={()=>setPoseOpen(false)} onOpenReferenceGuide={()=>setInspectExercise(currentExercise)}/>
@@ -1211,349 +1173,156 @@ export const TrainView: React.FC<TrainViewProps> = ({
         </div>
       )}
 
-      {/* TAB A: VERBATIM TALKTOFIT 3×2 ROUTINE TILES & ACTIVE WORKOUT STACK */}
       {subTab === 'player' && (
         <>
           {!showPlayer || !draftMatchesProfile || !currentExercise ? (
-            <div className="space-y-4">
-              {/* Compact Resume Banner if a workout draft is paused/in progress (never hides the 3×2 grid!) */}
-              {draftMatchesProfile && (
-                <div className="flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2.5 dark:border-blue-900/60 dark:bg-blue-950/35">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" />
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                        In progress: {draftMatchesProfile.title}
-                      </p>
-                      <p className="font-mono-num text-[11px] text-slate-600 dark:text-slate-300">
-                        {formatTimer(elapsedSec)} · {progress.completedSets}/{setCount(progress.totalSets)}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowPlayer(true)}
-                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>Resume</span>
-                  </button>
-                </div>
-              )}
-
-              {/* TalkToFit 7-Day Mon–Sun Bar in Gymie White & Royal Blue */}
-              <div className="rounded-[24px] border border-slate-200 bg-white px-2.5 py-2.5 shadow-xs sm:rounded-[28px] sm:px-3.5 sm:py-3 dark:border-slate-800 dark:bg-[#111827]">
-                <div
-                  className="grid grid-cols-7 gap-1"
-                  role="tablist"
-                  aria-label="Weekly routine days"
-                >
-                  {weeklyPlan.map((day) => {
-                    const isSelected = day.dayIndex === selectedDayIdx;
-                    const isToday = day.dayIndex === todayWeekdayIdx;
-                    const hasTraining = !day.isRecovery && day.exerciseIds.length > 0;
-                    return (
-                      <motion.button
-                        key={day.dayIndex}
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        whileTap={{ scale: 0.93 }}
-                        transition={TACTILE_SPRING}
-                        onClick={() => {
-                          triggerGymHaptic('tap');
-                          onSelectDay?.(day.dayIndex);
-                        }}
-                        className="relative flex min-h-[48px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1 py-1 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-                      >
-                        {isSelected && (
-                          <motion.span
-                            layoutId="train-day-pill"
-                            transition={CARD_BOUNDS_SPRING}
-                            aria-hidden="true"
-                            className="absolute inset-0 rounded-2xl bg-blue-50 ring-1 ring-blue-200/80 dark:bg-blue-950/55 dark:ring-blue-800/60"
-                          />
-                        )}
-                        <span
-                          className={`relative z-10 text-[11px] font-bold tracking-tight sm:text-xs ${
-                            isToday || isSelected
-                              ? 'text-blue-600 dark:text-blue-400'
-                              : hasTraining
-                                ? 'text-slate-900 dark:text-slate-200'
-                                : 'text-slate-400 dark:text-slate-500'
-                          }`}
-                        >
-                          {isToday ? 'Today' : day.shortDay}
-                        </span>
-                        <span className="relative z-10 h-1.5 w-7 rounded-full sm:w-8 bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                          {isSelected ? (
-                            <motion.span
-                              layoutId="train-day-bar"
-                              transition={CARD_BOUNDS_SPRING}
-                              className="block h-full w-full rounded-full bg-blue-600 dark:bg-blue-400"
-                            />
-                          ) : (
-                            <span
-                              className={`block h-full w-full rounded-full ${
-                                isToday
-                                  ? 'bg-blue-500/80 dark:bg-blue-400/80'
-                                  : hasTraining
-                                    ? 'bg-blue-200 dark:bg-slate-700'
-                                    : 'bg-transparent'
-                              }`}
-                            />
-                          )}
-                        </span>
-                      </motion.button>
-                    );
-                  })}
-                </div>
+            <div className="space-y-6">
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-3" role="group" aria-label="Weekly routine days">
+                {weeklyPlan.map(day => {
+                  const selected = day.dayIndex === scheduledDay.dayIndex;
+                  const today = day.dayIndex === todayWeekdayIdx;
+                  const date = new Date();
+                  date.setDate(date.getDate() + day.dayIndex - todayWeekdayIdx);
+                  return (
+                    <motion.button key={day.dayIndex} type="button" aria-pressed={selected}
+                      aria-current={today ? 'date' : undefined}
+                      aria-label={date.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'}) + ', ' + day.title}
+                      whileTap={{ scale: 0.96 }} transition={TACTILE_SPRING}
+                      onClick={() => { triggerGymHaptic('tap'); onSelectDay?.(day.dayIndex); }}
+                      className="relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-white text-slate-700 hover:bg-blue-50 aria-[current=date]:text-blue-700 aria-pressed:!text-white dark:bg-[#111827] dark:text-slate-300 dark:hover:bg-slate-800 dark:aria-[current=date]:text-blue-300"
+                    >
+                      {selected && <motion.span layoutId="train-day-pill" transition={CARD_BOUNDS_SPRING} aria-hidden="true"
+                        className="absolute inset-0 rounded-2xl bg-blue-600" />}
+                      <span className="relative font-mono-num text-base font-bold">{date.getDate()}</span>
+                      <span className="relative text-[11px] font-medium">{today ? 'Today' : day.shortDay}</span>
+                    </motion.button>
+                  );
+                })}
               </div>
 
               {routineTab === 'my' ? (
                 <>
-                  {/* TALKTOFIT 3-COLUMN × 2-ROW VERTICAL ROUTINE TILES IN GYMIE WHITE & ROYAL BLUE */}
-                  {(() => {
-                    const trainingDays = weeklyPlan.filter((d) => !d.isRecovery);
-                    const featuredDays =
-                      trainingDays.length >= 4
-                        ? trainingDays.slice(0, 4)
-                        : weeklyPlan.slice(0, 4);
-                    const featuredSet = new Set(featuredDays.map((d) => d.dayIndex));
-                    const remainingDays = weeklyPlan.filter((d) => !featuredSet.has(d.dayIndex));
+                  <section className="rounded-3xl bg-blue-50 p-4 sm:p-6 dark:bg-blue-950/50" aria-label={draftMatchesProfile ? 'Workout in progress' : 'Selected routine'}>
+                    <div className="flex items-center justify-between gap-4 sm:gap-6">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                          {draftMatchesProfile
+                            ? draftMatchesProfile.pausedAtMs === null ? 'In progress' : 'Paused'
+                            : scheduledDay.dayIndex === todayWeekdayIdx ? 'Today' : scheduledDay.dayName}
+                        </p>
+                        <h1 className="mt-2 font-display text-2xl font-bold leading-tight tracking-tight text-slate-950 [overflow-wrap:anywhere] sm:text-3xl dark:text-white">
+                          {draftMatchesProfile?.title ?? scheduledDay.title}
+                        </h1>
+                        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                          {draftMatchesProfile
+                            ? <>{formatTimer(elapsedSec)} · {progress.completedSets}/{setCount(progress.totalSets)}</>
+                            : <>{scheduledDay.durationMin} min · {scheduledDay.isRecovery ? 'Recovery' : scheduledDay.exerciseIds.length + ' exercises'}</>}
+                        </p>
+                        {draftMatchesProfile && currentExercise && <p className="mt-1 text-sm">{currentExercise.name}</p>}
+                      </div>
+                      {featuredMovement && (
+                        <div className="w-[32%] max-w-36 shrink-0">
+                          <ExerciseMotionVisual exercise={featuredMovement} isPlaying={false} availableClips={availableClips} variant="thumb" />
+                        </div>
+                      )}
+                    </div>
+                    {draftMatchesProfile && <progress aria-label="Workout sets completed" className="mt-4 block h-1.5 w-full overflow-hidden rounded-full accent-blue-600" value={progress.completedSets} max={progress.totalSets || 1} />}
+                    <div className="mt-5 flex items-center gap-2">
+                      <button type="button"
+                        onClick={() => {
+                          triggerGymHaptic('tap');
+                          if (draftMatchesProfile) {
+                            if (draftMatchesProfile.pausedAtMs !== null) onUpdateDraft(d => toggleDraftPause(d, Date.now()));
+                            setShowPlayer(true);
+                          } else startPlanDay(scheduledDay);
+                        }}
+                        className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 sm:max-w-64"
+                      >
+                        <Play aria-hidden="true" className="size-4 fill-current" />
+                        {draftMatchesProfile ? 'Resume workout' : scheduledDay.isRecovery ? 'Start recovery' : 'Start workout'}
+                      </button>
+                      {!draftMatchesProfile && onEditPlanDay && (
+                        <button type="button" onClick={() => onEditPlanDay(scheduledDay.dayIndex)}
+                          aria-label={`Edit ${scheduledDay.dayName} routine`}
+                          className="inline-flex size-12 items-center justify-center rounded-2xl text-blue-700 hover:bg-blue-100 dark:text-blue-200 dark:hover:bg-blue-900">
+                          <Pencil aria-hidden="true" className="size-4" />
+                        </button>
+                      )}
+                    </div>
+                  </section>
 
-                    return (
-                      <>
-                        <motion.div
-                          data-testid="talktofit-routine-grid"
-                          variants={STAGGER_CONTAINER_VARIANTS}
-                          initial="hidden"
-                          animate="visible"
-                          className="grid grid-cols-3 gap-2.5 sm:gap-3.5"
-                        >
-                          {featuredDays.map((day) => {
-                            const leadExercise =
-                              day.exerciseIds
-                                .map((id) => exercises.find((e) => e.id === id))
-                                .find((e): e is ExerciseItem => Boolean(e)) ??
-                              exercisesWithCodexFirst[0];
-                            const isToday = day.dayIndex === todayWeekdayIdx;
-                            const isSelected = day.dayIndex === selectedDayIdx;
-
-                            return (
-                              <motion.div
-                                key={day.dayIndex}
-                                variants={STAGGER_ITEM_VARIANTS}
-                                whileHover={{ y: -4 }}
-                                whileTap={{ scale: 0.968 }}
-                                transition={TACTILE_SPRING}
-                                className={`group relative flex min-h-[205px] flex-col justify-between overflow-hidden rounded-[22px] border p-3 transition-colors sm:min-h-[268px] sm:rounded-[26px] sm:p-4 ${
-                                  isSelected
-                                    ? 'border-blue-600 bg-gradient-to-b from-blue-50/90 via-white to-white text-slate-950 shadow-[0_12px_28px_rgba(37,99,235,0.14)] dark:border-blue-500 dark:from-blue-950/45 dark:via-[#111827] dark:to-[#111827] dark:text-white'
-                                    : 'border-slate-200 bg-white text-slate-950 hover:border-blue-300 hover:shadow-[0_10px_24px_rgba(15,23,42,0.06)] dark:border-slate-800 dark:bg-[#111827] dark:text-white dark:hover:border-blue-700'
-                                }`}
-                              >
-                                <div className="flex items-start justify-between gap-1">
-                                  <div className="min-w-0">
-                                    <p className="font-mono-num text-[9px] font-extrabold tracking-wider text-slate-500 uppercase sm:text-[11px] dark:text-slate-400">
-                                      {day.exerciseIds.length} EXERCISES
-                                    </p>
-                                    <p className="mt-0.5 font-mono-num text-[9px] font-extrabold tracking-wider text-blue-600 uppercase sm:text-[11px] dark:text-blue-400">
-                                      {isToday ? 'TODAY' : day.shortDay}
-                                    </p>
-                                  </div>
-                                  {onEditPlanDay && (
-                                    <motion.button
-                                      type="button"
-                                      whileHover={{ scale: 1.08 }}
-                                      whileTap={{ scale: 0.9 }}
-                                      transition={TACTILE_SPRING}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onEditPlanDay(day.dayIndex);
-                                      }}
-                                      aria-label={`Edit ${day.dayName} routine`}
-                                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-blue-50 hover:text-blue-600 sm:h-8 sm:w-8 sm:rounded-xl dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
-                                    >
-                                      <Pencil className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                                    </motion.button>
-                                  )}
+                  {subNavBar}
+                  <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-10">
+                    <section data-testid="talktofit-routine-grid" className="min-w-0">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="font-display text-lg font-bold">{draftMatchesProfile ? 'This week' : 'Other routines'}</h2>
+                        <button type="button" onClick={() => {
+                          triggerGymHaptic('tap');
+                          if (onEditPlanDay) onEditPlanDay(selectedDayIdx);
+                          else setSubTab('library');
+                        }} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-blue-700 dark:text-blue-300">
+                          <Plus aria-hidden="true" className="size-4" /> Add routine
+                        </button>
+                      </div>
+                      <ul className="divide-y divide-slate-100 rounded-2xl bg-white px-3 sm:px-5 dark:divide-slate-800 dark:bg-[#111827]">
+                        {otherDays.map(day => {
+                          const preview = leadMovement(day);
+                          return (
+                            <li key={day.dayIndex} className="flex items-center gap-2">
+                              <button type="button" aria-label={`Start ${day.title} · ${day.dayName} · ${day.durationMin} min`}
+                                onClick={() => { triggerGymHaptic('tap'); onSelectDay?.(day.dayIndex); startPlanDay(day); }}
+                                className="flex min-w-0 flex-1 items-center gap-3 py-3.5 text-left hover:text-blue-700 dark:hover:text-blue-300">
+                                {preview && <div className="w-14 shrink-0">
+                                  <ExerciseMotionVisual exercise={preview} isPlaying={false} availableClips={availableClips} variant="thumb" />
+                                </div>}
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold [overflow-wrap:anywhere]">{day.title}</p>
+                                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                                    {day.shortDay} · {day.durationMin} min · {day.isRecovery ? 'Recovery' : day.exerciseIds.length + ' exercises'}
+                                  </p>
                                 </div>
-
-                                {/* Centred Codex 1:1 Video Preview */}
-                                {leadExercise && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      triggerGymHaptic('tap');
-                                      onSelectDay?.(day.dayIndex);
-                                      startPlanDay(day);
-                                    }}
-                                    aria-label={`Start ${day.title}`}
-                                    className="my-1.5 mx-auto w-16 sm:my-2 sm:w-28 focus:outline-none transition-transform duration-300 group-hover:scale-[1.04]"
-                                  >
-                                    <ExerciseMotionVisual
-                                      exercise={leadExercise}
-                                      isPlaying={isSelected || isToday}
-                                      availableClips={availableClips}
-                                      variant="thumb"
-                                    />
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    triggerGymHaptic('tap');
-                                    onSelectDay?.(day.dayIndex);
-                                    startPlanDay(day);
-                                  }}
-                                  className="text-left focus:outline-none"
-                                >
-                                  <h2 className="font-display text-[15px] font-black uppercase leading-[1.05] tracking-tight text-slate-950 sm:text-2xl dark:text-white">
-                                    {day.title}
-                                  </h2>
-                                </button>
-                              </motion.div>
-                            );
-                          })}
-
-                          {/* Tile 5: + ADD ROUTINE (Gymie Royal Blue Accent Tile) */}
-                          <motion.button
-                            type="button"
-                            variants={STAGGER_ITEM_VARIANTS}
-                            whileHover={{ y: -4 }}
-                            whileTap={{ scale: 0.965 }}
-                            transition={TACTILE_SPRING}
-                            onClick={() => {
-                              triggerGymHaptic('tap');
-                              if (onEditPlanDay) {
-                                onEditPlanDay(selectedDayIdx);
-                              } else {
-                                setSubTab('library');
-                              }
-                            }}
-                            className="group flex min-h-[205px] flex-col justify-between rounded-[22px] border border-blue-200 bg-blue-50/70 p-3 text-left transition-colors hover:border-blue-500 hover:bg-blue-50 hover:shadow-[0_10px_24px_rgba(37,99,235,0.12)] sm:min-h-[268px] sm:rounded-[26px] sm:p-4 dark:border-blue-900/60 dark:bg-blue-950/30 dark:hover:border-blue-500"
-                          >
-                            <span className="flex h-8 w-8 items-center justify-center text-blue-600 transition-transform duration-300 group-hover:rotate-90 sm:h-10 sm:w-10 dark:text-blue-400">
-                              <Plus className="h-7 w-7 stroke-[2.2] sm:h-9 sm:w-9" />
-                            </span>
-                            <p className="font-display text-[15px] font-black uppercase leading-[1.05] tracking-tight text-blue-700 sm:text-2xl dark:text-blue-300">
-                              ADD
-                              <br />
-                              ROUTINE
-                            </p>
-                          </motion.button>
-
-                          {/* Tile 6: NEW WORKOUT (Gymie Solid Royal Blue Primary Action Tile) */}
-                          <motion.button
-                            type="button"
-                            variants={STAGGER_ITEM_VARIANTS}
-                            whileHover={{ y: -4 }}
-                            whileTap={{ scale: 0.965 }}
-                            transition={TACTILE_SPRING}
-                            onClick={() => {
-                              triggerGymHaptic('tap');
-                              const starter = exercisesWithCodexFirst.slice(0, 4);
-                              onStartSession('Quick Custom Workout', starter, null);
-                              setShowPlayer(true);
-                              setFinishWarning(null);
-                              setStatusNotice(null);
-                            }}
-                            className="group relative overflow-hidden flex min-h-[205px] flex-col justify-between rounded-[22px] border border-blue-600 bg-blue-600 p-3 text-left text-white shadow-[0_12px_28px_rgba(37,99,235,0.28)] transition-colors hover:bg-blue-700 sm:min-h-[268px] sm:rounded-[26px] sm:p-4"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/2 bg-gradient-to-r from-transparent via-white/20 to-transparent opacity-0 group-hover:opacity-100 animate-gymie-sheen"
-                            />
-                            <span className="relative z-10 flex h-8 w-8 items-center justify-center text-white transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-12 sm:h-10 sm:w-10">
-                              <Dumbbell className="h-6 w-6 sm:h-7 sm:w-7" />
-                            </span>
-                            <p className="relative z-10 font-display text-[15px] font-black uppercase leading-[1.05] tracking-tight text-white sm:text-2xl">
-                              NEW
-                              <br />
-                              WORKOUT
-                            </p>
-                          </motion.button>
-                        </motion.div>
-
-                        {/* Secondary Workout Navigation (Classes, Library, Recovery, Discover, Warm-Up, Mobility) neatly below the 3×2 grid */}
-                        {subNavBar}
-
-                        {/* Hevy-Style @Gymie × ChatGPT Add-On Card (Clean Gymie Blue/Sky) */}
-                        {onOpenChatGptAddon && (
-                          <motion.button
-                            type="button"
-                            whileHover={{ y: -2 }}
-                            whileTap={{ scale: 0.985 }}
-                            transition={TACTILE_SPRING}
-                            onClick={() => {
-                              triggerGymHaptic('tap');
-                              onOpenChatGptAddon();
-                            }}
-                            className="group flex w-full items-center justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-4 text-left shadow-xs transition-colors hover:border-blue-400 hover:shadow-[0_10px_24px_rgba(37,99,235,0.09)] dark:border-slate-800 dark:bg-[#111827]"
-                          >
-                            <div className="flex items-center gap-3.5 min-w-0">
-                              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-teal-400 text-white shadow-sm transition-transform duration-300 group-hover:scale-105 group-hover:rotate-6">
-                                <Sparkles className="h-6 w-6" />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="text-[11px] font-extrabold tracking-wider text-blue-600 uppercase dark:text-blue-400">
-                                  @Gymie × ChatGPT Add-On
-                                </p>
-                                <p className="mt-0.5 font-display text-base font-extrabold text-slate-900 dark:text-white">
-                                  Auto-build my weekly routines &amp; rest days
-                                </p>
-                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                  Uses your history, weights &amp; goal — or paste a ChatGPT plan straight in.
-                                </p>
-                              </div>
-                            </div>
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-all duration-300 group-hover:translate-x-0.5 dark:bg-blue-950/50 dark:text-blue-400">
-                              <ArrowRight className="h-5 w-5" />
-                            </span>
-                          </motion.button>
-                        )}
-
-                        {/* Remaining Weekly Days (Rest / Active Recovery / Extra Split Days) */}
-                        {remainingDays.length > 0 && (
-                          <div className="rounded-3xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-xs font-extrabold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                                Rest &amp; Extra Days This Week
-                              </p>
-                              <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                                Tap to start or edit
-                              </span>
-                            </div>
-                            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                              {remainingDays.map((day) => (
-                                <button
-                                  key={day.dayIndex}
-                                  type="button"
-                                  onClick={() => {
-                                    onSelectDay?.(day.dayIndex);
-                                    startPlanDay(day);
-                                  }}
-                                  className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left transition-colors hover:border-blue-400 dark:border-slate-800 dark:bg-slate-900/60"
-                                >
-                                  <div className="min-w-0">
-                                    <p className="font-mono-num text-[10px] font-extrabold text-blue-600 uppercase dark:text-blue-400">
-                                      {day.shortDay} · {day.isRecovery ? 'RECOVERY' : `${day.exerciseIds.length} EX`}
-                                    </p>
-                                    <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                                      {day.title}
-                                    </p>
-                                  </div>
-                                  <Play className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()}
+                              </button>
+                              {onEditPlanDay && <button type="button" onClick={() => onEditPlanDay(day.dayIndex)}
+                                aria-label={`Edit ${day.dayName} routine`}
+                                className="flex size-11 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-800">
+                                <Pencil aria-hidden="true" className="size-4" />
+                              </button>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                    <section className="space-y-3">
+                      <h2 className="flex min-h-11 items-center font-display text-lg font-bold">Quick start</h2>
+                      <div className="grid grid-cols-3 gap-2 text-xs font-semibold">
+                        <button type="button" onClick={() => {
+                          triggerGymHaptic('tap');
+                          onStartSession('Quick Custom Workout', exercisesWithCodexFirst.slice(0, 4), null);
+                          setShowPlayer(true);
+                          setFinishWarning(null);
+                          setStatusNotice(null);
+                        }} className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-blue-50 p-2 text-blue-800 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-200">
+                          <Dumbbell aria-hidden="true" className="size-5" />New workout
+                        </button>
+                        <button type="button" onClick={launchWarmUp} className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-violet-50 p-2 text-violet-800 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-200">
+                          <Flame aria-hidden="true" className="size-5" />5-min warm-up
+                        </button>
+                        <button type="button" onClick={launchRecoveryStretch} className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-white p-2 text-slate-700 hover:bg-slate-100 dark:bg-[#111827] dark:text-slate-200">
+                          <Wind aria-hidden="true" className="size-5" />Mobility
+                        </button>
+                      </div>
+                      {onOpenChatGptAddon && (
+                        <button type="button" onClick={() => { triggerGymHaptic('tap'); onOpenChatGptAddon(); }}
+                          className="flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left text-sm font-semibold hover:text-blue-700 dark:hover:text-blue-300">
+                          <Sparkles aria-hidden="true" className="size-5 shrink-0 text-violet-600 dark:text-violet-300" />
+                          <span className="flex-1">Plan my week with ChatGPT
+                            <span className="mt-1 block text-xs font-normal text-slate-600 dark:text-slate-300">Use my history or paste a plan</span>
+                          </span>
+                          <ArrowRight aria-hidden="true" className="size-4" />
+                        </button>
+                      )}
+                    </section>
+                  </div>
                 </>
               ) : (
                 <>
@@ -1634,7 +1403,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="space-y-4 pb-20">
+            <div ref={playerRef} className="scroll-mt-20 space-y-4">
               {/* The rest clock has a separate row so the workout never loses its title or controls. */}
               <div data-testid="workout-header" className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur-md sm:top-[calc(4rem+env(safe-area-inset-top,0px))] sm:px-3.5 sm:py-2.5 dark:border-slate-800 dark:bg-[#111827]/95">
                 <div className="mb-1 flex min-w-0 items-center justify-between gap-2 px-1 text-xs sm:hidden">
@@ -1649,7 +1418,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
                         triggerGymHaptic('tap');
                         setShowPlayer(false);
                       }}
-                      aria-label="Back to Routines grid"
+                      aria-label="Back to Routines"
                       className="inline-flex size-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 hover:bg-slate-100 sm:w-auto sm:px-2.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     >
                       <ArrowLeft className="h-4 w-4" />
@@ -1810,7 +1579,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setReview('finish')}
-                      className="min-h-[44px] rounded-xl bg-blue-600 px-2 sm:px-3.5 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+                      className="min-h-11 rounded-xl px-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 sm:px-3.5 dark:text-blue-300 dark:hover:bg-blue-950"
                     >
                       Finish
                     </button>
@@ -1923,10 +1692,13 @@ export const TrainView: React.FC<TrainViewProps> = ({
               )}
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-                {/* MAIN WORKOUT ACCORDION STACK (TalkToGym-inspired) */}
+                {/* Keep the active movement first without changing exercise indices. */}
                 <div className="space-y-3 lg:col-span-8">
-                  {draftMatchesProfile.exercises.map((item, exIdx) => {
-                    const isExpanded = exIdx === draftMatchesProfile.currentExIndex;
+                  {draftMatchesProfile.exercises
+                    .map((item, exIdx) => ({ item, exIdx }))
+                    .sort((a, b) => Number(b.item === currentExercise) - Number(a.item === currentExercise))
+                    .map(({ item, exIdx }) => {
+                    const isExpanded = item === currentExercise;
                     const rows = (draftMatchesProfile.setsByExId[item.id] ?? buildInitialSetsForExercise(item, lastPerformanceMap[performanceKey(item)] ?? null)).map(r=>measureSet(item,r));
                     const doneCount = rows.filter((r) => r.done).length;
                     const allDone = rows.length > 0 && doneCount === rows.length;
@@ -1934,14 +1706,12 @@ export const TrainView: React.FC<TrainViewProps> = ({
                     const rememberedRest = resolveExerciseRestSeconds({...item,id:performanceKey(item)}, restPrefsByExId);
                     const activeRowIdx = findActiveSetIndex(rows);
                     const activeRow = rows[activeRowIdx] ?? null;
-                    const topWeight = Math.max(0, ...rows.map((r) => r.weightKg));
 
-                    // COLLAPSED EXERCISE ROW (matches TalkToGym lower cards)
                     if (!isExpanded) {
                       return (
                         <div
                           key={`${item.id}-${exIdx}`}
-                          className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:border-blue-400 dark:border-slate-800 dark:bg-[#111827] dark:hover:border-blue-500"
+                          className="flex items-center gap-2 rounded-2xl bg-white px-4 py-3 hover:bg-blue-50 dark:bg-[#111827] dark:hover:bg-slate-800"
                         >
                           <button
                             type="button"
@@ -2008,10 +1778,10 @@ export const TrainView: React.FC<TrainViewProps> = ({
                       <article
                         key={`${item.id}-${exIdx}`}
                         data-testid="active-exercise-card"
-                        className="rounded-3xl border-2 border-blue-600/85 bg-white p-3 shadow-sm sm:p-5 dark:border-blue-500/80 dark:bg-[#111827]"
+                        className="rounded-3xl bg-white p-4 sm:p-6 dark:bg-[#111827]"
                       >
                         {/* Exercise details get a full row on a phone. */}
-                        <div className="flex flex-col items-start justify-between gap-2 sm:flex-row sm:gap-3">
+                        <div className="flex items-start justify-between gap-3">
                           <div className="w-full min-w-0 flex-1">
                             <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
                               Movement {exIdx + 1} of {draftMatchesProfile.exercises.length} · {item.muscleGroup} ·{' '}
@@ -2022,161 +1792,53 @@ export const TrainView: React.FC<TrainViewProps> = ({
                             </h1>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {/* Remembered Per-Exercise Rest Selector */}
-                            <button
-                              type="button"
-                              onClick={() => handleCycleExerciseRest(item)}
-                              aria-label={`Rest timer for ${item.name}: ${formatTimer(rememberedRest)}. Tap to adjust and remember.`}
-                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 font-mono-num text-xs font-bold text-violet-800 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/45 dark:text-violet-200"
-                            >
-                              <Timer className="h-3.5 w-3.5" />
-                              <span>{formatTimer(rememberedRest)}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPickerCategory('Codex Videos');
-                                setPickerSearch('');
-                                setPickerMode('swap');
-                              }}
-                              aria-label={`Swap ${item.name}`}
-                              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                            >
-                              <ArrowLeftRight className="h-4 w-4" />
-                            </button>
-
-                            <span
-                              aria-label={`${doneCount} of ${setCount(rows.length)} completed`}
-                              className={`flex h-11 w-11 items-center justify-center rounded-full border-2 font-mono-num text-xs font-bold ${
-                                allDone
-                                  ? 'border-emerald-500 bg-emerald-500 text-white'
-                                  : 'border-blue-600/35 text-blue-700 dark:border-blue-400/40 dark:text-blue-300'
-                              }`}
-                            >
-                              {allDone ? <Check className="h-5 w-5" /> : `${doneCount}/${rows.length}`}
-                            </span>
-                          </div>
+                          <button type="button" onClick={() => handleCycleExerciseRest(item)}
+                            aria-label={`Rest timer for ${item.name}: ${formatTimer(rememberedRest)}. Tap to adjust and remember.`}
+                            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-violet-50 px-2.5 font-mono-num text-xs font-bold text-violet-800 hover:bg-violet-100 dark:bg-violet-950/45 dark:text-violet-200">
+                            <Timer className="size-4" />{formatTimer(rememberedRest)}
+                          </button>
+                        </div>
+                        <div role="progressbar" aria-label="Sets completed for this movement" aria-valuemin={0}
+                          aria-valuemax={rows.length} aria-valuenow={doneCount} className="mt-4 flex gap-1">
+                          {rows.map((row, i) => <span aria-hidden="true" key={i} className={'h-1 flex-1 rounded-full ' +
+                            (row.done ? 'bg-blue-600' : 'bg-slate-100 dark:bg-slate-800')} />)}
                         </div>
 
-                        {exerciseUnit(item)!=='reps'?<SetEditor exercise={item} rows={rows} previous={exPerf} paused={draftMatchesProfile.pausedAtMs!==null} elapsedSec={elapsedSec}
-                          update={(i,patch)=>updateExerciseSetFields(item,i,patch)} complete={(i,done)=>handleCompleteSetForExercise(item,i,done)}
-                          restSeconds={rememberedRest} cycleRest={()=>handleCycleExerciseRest(item)}/>:<>
-                        {/* Active set */}
-                        {activeRow && !allDone && (
-                          <div
-                            data-testid="active-set-card"
-                            className="mt-2 rounded-2xl border border-blue-200 bg-blue-50/45 p-2.5 sm:p-3.5 dark:border-blue-900/70 dark:bg-blue-950/20"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-xs font-bold text-blue-900 dark:text-blue-200">
-                                Active Set #{activeRowIdx + 1} · {EFFORT_LABELS[activeRow.effort]}
-                              </p>
-                              <div className="grid w-full grid-cols-4 gap-1.5 sm:flex sm:w-auto">
-                                <button
-                                  type="button"
-                                  aria-label="Decrease active set load by 2.5 kg"
-                                  onClick={() =>
-                                    updateExerciseSetFields(item, activeRowIdx, {
-                                      weightKg: Math.max(
-                                        0,
-                                        Number((activeRow.weightKg - 2.5).toFixed(1)),
-                                      ),
-                                    })
-                                  }
-                                  className="min-h-[44px] min-w-0 rounded-lg border border-slate-200 bg-white px-0.5 sm:px-2.5 font-mono-num text-xs font-semibold text-slate-800 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                                >
-                                  -2.5 kg
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="Increase active set load by 2.5 kg"
-                                  onClick={() =>
-                                    updateExerciseSetFields(item, activeRowIdx, {
-                                      weightKg: Number((activeRow.weightKg + 2.5).toFixed(1)),
-                                    })
-                                  }
-                                  className="min-h-[44px] min-w-0 rounded-lg border border-slate-200 bg-white px-0.5 sm:px-2.5 font-mono-num text-xs font-semibold text-slate-800 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                                >
-                                  +2.5 kg
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="Decrease active set reps by 1"
-                                  onClick={() =>
-                                    updateExerciseSetFields(item, activeRowIdx, {
-                                      reps: Math.max(1, activeRow.reps - 1),
-                                    })
-                                  }
-                                  className="min-h-[44px] min-w-0 rounded-lg border border-slate-200 bg-white px-0.5 sm:px-2.5 font-mono-num text-xs font-semibold text-slate-800 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                                >
-                                  -1 rep
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="Increase active set reps by 1"
-                                  onClick={() =>
-                                    updateExerciseSetFields(item, activeRowIdx, {
-                                      reps: activeRow.reps + 1,
-                                    })
-                                  }
-                                  className="min-h-[44px] min-w-0 rounded-lg border border-slate-200 bg-white px-0.5 sm:px-2.5 font-mono-num text-xs font-semibold text-slate-800 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                                >
-                                  +1 rep
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="mt-2.5 grid grid-cols-4 gap-1.5">
-                              {EFFORT_OPTIONS.map((level) => (
-                                <button
-                                  key={level}
-                                  type="button"
-                                  aria-pressed={activeRow.effort === level}
-                                  onClick={() =>
-                                    updateExerciseSetFields(item, activeRowIdx, { effort: level })
-                                  }
-                                  className={`min-h-[44px] rounded-xl text-xs font-semibold transition-colors ${
-                                    activeRow.effort === level
-                                      ? 'bg-violet-700 text-white shadow-sm'
-                                      : 'border border-slate-200 bg-white text-slate-700 hover:border-violet-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                                  }`}
-                                >
-                                  {level}
-                                </button>
-                              ))}
-                            </div>
-
-                            {/* One-Handed Primary Thumb CTA */}
-                            <button
-                              type="button"
-                              onClick={() => handleCompleteSetForExercise(item, activeRowIdx, true)}
-                              className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-blue-700 transition-colors"
-                            >
-                              <Check className="h-4 w-4" />
-                              <span>
-                                Complete Set {activeRowIdx + 1} · {formatPerformance(activeRow)}
-                              </span>
-                            </button>
-                          </div>
-                        )}
-
-                        </>}
+                        {allDone && <p role="status" className="mt-4 flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                          <CheckCircle2 className="size-5" />{setCount(doneCount)} complete
+                        </p>}
+                        <SetEditor exercise={item} rows={rows} previous={exPerf} paused={draftMatchesProfile.pausedAtMs !== null}
+                          elapsedSec={elapsedSec} update={(i, patch) => updateExerciseSetFields(item, i, patch)}
+                          complete={(i, done) => handleCompleteSetForExercise(item, i, done)}
+                          restSeconds={rememberedRest} cycleRest={() => handleCycleExerciseRest(item)}
+                          editValue={exerciseUnit(item) === 'reps' && activeRow ? mode => {
+                            triggerGymHaptic('tap');
+                            setKeypadTarget({
+                              exercise: item, rowIndex: activeRowIdx, mode, value: activeRow[mode],
+                              previousHint: exPerf ? (mode === 'reps' ? exPerf.reps + ' reps' : exPerf.weightKg + ' kg') : undefined,
+                            });
+                          } : undefined}
+                        />
                         {/* Video and opt-in setup instructions */}
                         {(() => {
                           const formGuide = getExerciseFormGuide(item);
                           const isSetupOpen = expandedSetupExIds.has(item.id);
                           return (
-                            <div
-                              data-testid="exercise-demo-section"
-                              className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/55"
-                            >
+                            <details data-testid="exercise-demo-section" open={demoOpen} onToggle={event => setDemoOpen(event.currentTarget.open)} className="mt-4 space-y-3 border-t border-slate-100 dark:border-slate-800">
+                              <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 py-3 text-sm font-semibold">
+                                <div className="w-14 shrink-0">
+                                  <ExerciseMotionVisual exercise={item} isPlaying={false} availableClips={availableClips} variant="thumb" />
+                                </div>
+                                <span className="min-w-0 flex-1">Demonstration &amp; form
+                                  <span className="mt-1 block text-xs font-normal text-slate-600 dark:text-slate-300">{item.defaultSets} × {item.defaultReps} · {item.equipment}</span>
+                                </span>
+                                <ChevronDown aria-hidden="true" className="size-4" />
+                              </summary>
                               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12 sm:items-center">
                                 <div className="sm:col-span-5">
                                   <ExerciseMotionVisual
                                     exercise={item}
-                                    isPlaying={draftMatchesProfile.pausedAtMs === null && !review && !poseOpen && !inspectExercise && !pickerMode}
+                                    isPlaying={demoOpen && draftMatchesProfile.pausedAtMs === null && !review && !poseOpen && !inspectExercise && !pickerMode}
                                     availableClips={availableClips}
                                     variant="card"
                                     onInspect={() => setInspectExercise(item)}
@@ -2258,16 +1920,16 @@ export const TrainView: React.FC<TrainViewProps> = ({
                                   </div>
                                 </div>
                               )}
-                            </div>
+                            </details>
                           );
                         })()}
 
-                        <div className="mt-2 flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
                           <ReadAloudBar text={item.cue} label="Read instructions" compact defaultRate={loadAppPreferences().speechRate}/>
                           <button className="min-h-11 text-sm font-semibold text-blue-800 dark:text-blue-200" onClick={()=>setPoseOpen(true)}>Camera guidance</button>
                         </div>
-                        {exerciseUnit(item)==='reps'&&<>
-                        {/* 3. LAST PERFORMANCE / FIRST LOGGED SESSION SECTION (DIRECTLY AFTER DEMONSTRATION) */}
+                        {exerciseUnit(item)==='reps' && <details className="mt-3 border-t border-slate-100 dark:border-slate-800">
+                        <summary className="min-h-12 cursor-pointer py-3 text-sm font-semibold">All sets &amp; previous results</summary>
                         <div
                           data-testid="last-performance-section"
                           className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3.5 py-2.5 text-xs dark:bg-slate-900"
@@ -2305,7 +1967,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
                           )}
                         </div>
 
-                        {/* 5. TALKTOGYM INLINE SET-BY-SET TABLE (SET | LAST | REPS | KG | ✓) */}
+                        {/* Set history and keypad editing */}
                         <div className="mt-4">
                           <div className="grid grid-cols-[28px_minmax(0,1fr)_50px_60px_44px] items-center gap-1 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 sm:grid-cols-[44px_minmax(0,1fr)_84px_96px_48px] sm:gap-2">
                             <span className="text-center">Set</span>
@@ -2439,27 +2101,17 @@ export const TrainView: React.FC<TrainViewProps> = ({
                                     )}
                                   </div>
 
-                                  {/* Inline Clickable Rest Divider between sets (TalkToFit-inspired) */}
-                                  {rowIdx < rows.length - 1 && (
-                                    <div className="flex justify-center py-0.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCycleExerciseRest(item)}
-                                        className="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 font-mono-num text-[11px] font-semibold text-slate-600 hover:border-violet-400 hover:text-violet-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-violet-500"
-                                      >
-                                        <Hourglass className="h-3 w-3 text-violet-600 dark:text-violet-400" />
-                                        <span>{rememberedRest}s rest</span>
-                                      </button>
-                                    </div>
-                                  )}
                                 </React.Fragment>
                               );
                             })}
                           </div>
                         </div>
 
-                        </>}
-                        {/* 6. CARD FOOTER: + Add set | Remove last | Next Movement / Finish */}
+                        <button type="button" onClick={() => handleCycleExerciseRest(item)}
+                          className="inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                          <Hourglass className="size-4" />{rememberedRest}s rest between sets
+                        </button>
+                        </details>}
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
                           <div className="flex items-center gap-2">
                             <button
@@ -2491,7 +2143,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
                                   updatedAtMs: Date.now(),
                                 }))
                               }
-                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
+                              className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
                             >
                               <span>Next Movement</span>
                               <ArrowRight className="h-3.5 w-3.5" />
@@ -2500,7 +2152,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setReview('finish')}
-                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
+                              className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
                             >
                               <CheckCircle2 className="h-4 w-4" />
                               <span>Finish &amp; Save</span>
@@ -2538,16 +2190,17 @@ export const TrainView: React.FC<TrainViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setReview('finish')}
-                      className="min-h-[48px] flex-1 sm:flex-initial rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                      className="min-h-12 px-3 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
                     >
                       Finish &amp; Log Workout
                     </button>
                   </div>
                 </div>
 
-                {/* RIGHT COLUMN ON TABLET/DESKTOP: Session Stats, Quick Rest & Music */}
+                {/* Session tools */}
                 <aside className="space-y-4 lg:col-span-4 lg:sticky lg:top-36">
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
+                  <details className="rounded-2xl bg-white px-4 pb-2 dark:bg-[#111827]">
+                    <summary className="min-h-12 cursor-pointer py-4 text-sm font-semibold">Rest timer &amp; session stats</summary>
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                         Quick Rest Presets
@@ -2592,7 +2245,7 @@ export const TrainView: React.FC<TrainViewProps> = ({
                         </p>
                       </div>
                     </div>
-                  </div>
+                  </details>
 
                   <MusicBar />
                 </aside>
@@ -2717,40 +2370,6 @@ export const TrainView: React.FC<TrainViewProps> = ({
                     {/* Keep the primary action and measured values readable even at 320 px. */}
                     <div className="rounded-2xl border border-slate-800 bg-[#0B1020]/96 p-2 text-white shadow-2xl backdrop-blur-md">
                       <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-                        {curActiveRow && !curAllDone && exerciseUnit(currentExercise)==='reps' ? (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              aria-label="Decrease weight by 2.5 kg"
-                              onClick={() => {
-                                triggerGymHaptic('tap');
-                                updateExerciseSetFields(currentExercise, curActiveIdx, {
-                                  weightKg: Math.max(
-                                    0,
-                                    Number((curActiveRow.weightKg - 2.5).toFixed(1)),
-                                  ),
-                                });
-                              }}
-                              className="min-h-[44px] min-w-[44px] rounded-xl bg-white/10 px-1.5 font-mono-num text-xs font-bold text-white active:scale-95"
-                            >
-                              -2.5
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Increase weight by 2.5 kg"
-                              onClick={() => {
-                                triggerGymHaptic('tap');
-                                updateExerciseSetFields(currentExercise, curActiveIdx, {
-                                  weightKg: Number((curActiveRow.weightKg + 2.5).toFixed(1)),
-                                });
-                              }}
-                              className="min-h-[44px] min-w-[44px] rounded-xl bg-white/10 px-1.5 font-mono-num text-xs font-bold text-white active:scale-95"
-                            >
-                              +2.5
-                            </button>
-                          </div>
-                        ) : null}
-
                         {/* Walkie-Talkie Hold-to-Talk Mic Button */}
                         <button
                           type="button"
@@ -2844,6 +2463,25 @@ export const TrainView: React.FC<TrainViewProps> = ({
         </>
       )}
 
+      {subTab==='player' && !review && <VoiceWorkout sessionKey={String(draftMatchesProfile?.updatedAtMs||scheduledDay.dayIndex)} run={command=>{
+        if(command==='start workout'&&!draftMatchesProfile){startPlanDay(scheduledDay);return 'Starting workout.';}
+        if(!draftMatchesProfile||!currentExercise)return 'Choose a workout first.';
+        if(command==='pause workout'||command==='resume workout'){
+          const pause=command==='pause workout';
+          if(pause===(draftMatchesProfile.pausedAtMs===null))onUpdateDraft(d=>toggleDraftPause(d,Date.now()));
+          setShowPlayer(true);
+          return pause?'Paused.':'Resumed.';
+        }
+        if(command==='finish workout'){setReview('finish');return 'Check the workout before saving.';}
+        if(command==='log set'){
+          if(draftMatchesProfile.pausedAtMs!==null)return 'Resume before logging.';
+          const index=draftMatchesProfile.setsByExId[currentExercise.id]?.findIndex(r=>!r.done)??-1;
+          if(index<0)return 'No open set.';
+          handleCompleteSetForExercise(currentExercise,index,true);
+          return 'Set logged.';
+        }
+        return 'Workout already open.';
+      }}/>}
       {/* TAB B: STUDIO CLASS PLANNER (BRAND-FREE) */}
       {subTab === 'classes' && (
         <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">

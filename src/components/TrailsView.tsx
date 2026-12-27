@@ -164,7 +164,7 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
   // Floating map route card & share/shuffle modal state (visible by default per Visual Reference 01)
-  const [showFloatingCard, setShowFloatingCard] = useState(true);
+  const [showFloatingCard, setShowFloatingCard] = useState(false);
   const [finishedCardData, setFinishedCardData] = useState<TrailCardData | null>(null);
   const [modalCardData, setModalCardData] = useState<TrailCardData | null>(null);
   const [cardVariant, setCardVariant] = useState<ShareCardVariantId>('royal');
@@ -184,7 +184,7 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
 
   // Sensor & section refs
   const watchIdRef = useRef<number | null>(null);
-  const savedRoutesSectionRef = useRef<HTMLElement | null>(null);
+  const savedRoutesSectionRef = useRef<HTMLDetailsElement | null>(null);
   const lastStepPeakMsRef = useRef<number>(0);
 
   const selectedTrail: JhbTrail | null = useMemo(
@@ -454,6 +454,7 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
     const now = Date.now();
     const activeRouteName = repeat?.trailName ?? selectedTrail?.name ?? null;
     setFinishedCardData(null);
+    setShowFloatingCard(false);
     setStatusNote(null);
     setDraft({
       trailId: repeat?.trailId ?? selectedTrail?.id ?? null,
@@ -743,106 +744,72 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
   },[recordId,profile.profileKey]);
   useEffect(()=>{if(!modalCardData)setPrivacyTrim(true)},[modalCardData]);
 
+  const openSavedRoutes = () => {
+    const routes = savedRoutesSectionRef.current;
+    if (!routes) return;
+    routes.open = true;
+    routes.querySelector('summary')?.focus({ preventScroll: true });
+    routes.scrollIntoView({ behavior: prefersReduced ? 'instant' : 'smooth', block: 'start' });
+  };
+
   return (
-      <div
-        data-testid="routes-gps-tracker"
-        className="mx-auto w-full max-w-xl space-y-6 pb-8 pt-[calc(env(safe-area-inset-top,0px)+14px)]"
-      >
-        {/* ====================================================================
-            SECTION 1: PRIMARY MOBILE TRACKER (Exact visual hierarchy of ref 01)
-            Safe-area top breathing room -> 4-activity selector -> Rounded Google
-            Map with Floating Route Card -> MOVING TIME -> 3-over-2 Metrics -> 2 Pills
-           ==================================================================== */}
-        <section aria-label="Live GPS route tracker" className="space-y-4">
-          {/* Compact 4-activity selector (Hiking, Running, Walking, Cycling) */}
-          <div className="space-y-2">
-            <div
-              role="tablist"
-              aria-label="Choose activity type"
-              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl bg-slate-100 p-1 dark:bg-slate-900"
-            >
-              {ACTIVITY_OPTIONS.map((opt) => {
-                const Icon = getActivityIcon(opt.id);
-                const selected = activityType === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    disabled={activeSession && !selected}
-                    data-testid={`activity-tab-${opt.id.toLowerCase()}`}
-                    onClick={() => {
-                      if (activeSession) return;
-                      triggerGymHaptic('tap');
-                      setActivityType(opt.id);setRepeat(null);setFinishedCardData(null);
-                      if (opt.id !== 'Hike' && selectedTrailId) {
-                        setSelectedTrailId(null);
-                      }
-                    }}
-                    className={`relative flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition ${
-                      selected
-                        ? 'text-white'
-                        : activeSession
-                          ? 'cursor-not-allowed text-slate-400 dark:text-slate-600'
-                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                    }`}
-                  >
-                    {selected && (
-                      <motion.span
-                        layoutId="routes-activity-pill"
-                        transition={CARD_BOUNDS_SPRING}
-                        className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm"
-                      />
-                    )}
-                    <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
-                    <span className="relative z-10 truncate">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+    <div data-testid="routes-gps-tracker" className="mx-auto w-full max-w-3xl space-y-4 text-slate-950 dark:text-white">
+      <section aria-label="Live GPS route tracker" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight">
+            {activeSession ? getActivityLabel(activityType) : 'Routes'}
+          </h1>
+          <div role="status" className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+            {isOnline ? <span className={`size-2 rounded-full ${gpsDotColor}`} /> : <WifiOff className="size-4 text-amber-500" />}
+            <span>{gpsStatusLabel}</span>
+          </div>
+        </div>
 
-            {/* Discreet route mode + GPS status strip */}
-            <div className="flex items-center justify-between gap-2 px-1 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeSession) return;
-                  triggerGymHaptic('tap');
-                  if (repeat || selectedTrail) {
-                    setRepeat(null);
-                    setFinishedCardData(null);
-                    setSelectedTrailId(null);
-                  } else {
-                    savedRoutesSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-                  }
-                }}
-                className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-700 transition hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
-              >
-                <Route className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                <span className="truncate">{activeRouteSummaryLabel}</span>
-                {!activeSession && (repeat || selectedTrail) && (
-                  <span className="shrink-0 text-[11px] font-medium text-blue-600 dark:text-blue-400">
-                    · Free GPS
-                  </span>
-                )}
-              </button>
-
-              <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                {!isOnline ? (
-                  <WifiOff className="h-3 w-3 text-amber-500" />
-                ) : (
-                  <span className={`h-2 w-2 rounded-full ${gpsDotColor}`} />
-                )}
-                <span>{gpsStatusLabel}</span>
-              </div>
-            </div>
+        {!activeSession && (
+          <div role="group" aria-label="Choose activity type" className="grid grid-cols-4 gap-2">
+            {ACTIVITY_OPTIONS.map((opt) => {
+              const Icon = getActivityIcon(opt.id);
+              const selected = activityType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={selected}
+                  data-testid={`activity-tab-${opt.id.toLowerCase()}`}
+                  onClick={() => {
+                    if (activeSession) return;
+                    triggerGymHaptic('tap');
+                    setActivityType(opt.id);setRepeat(null);setFinishedCardData(null);
+                    if (opt.id !== 'Hike' && selectedTrailId) {
+                      setSelectedTrailId(null);
+                    }
+                  }}
+                  className={`relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl text-xs font-bold transition sm:flex-row sm:gap-2 sm:text-sm ${selected
+                    ? 'text-white'
+                    : 'bg-blue-50 text-blue-800 hover:bg-blue-100 dark:bg-slate-800 dark:text-blue-200 dark:hover:bg-slate-700'}`}
+                >
+                  {selected && (
+                    <motion.span
+                      layoutId="routes-activity-pill"
+                      transition={CARD_BOUNDS_SPRING}
+                      className="absolute inset-0 rounded-2xl bg-blue-600"
+                    />
+                  )}
+                  <Icon className="relative z-10 size-5 shrink-0" />
+                  <span className="relative z-10">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* LARGE ROUNDED-RECTANGLE LIVE GOOGLE MAP + FLOATING ROUTE CARD OVERLAY */}
+        )}
+
+        <div className="overflow-hidden rounded-3xl bg-white dark:bg-slate-900">
           <div
             data-testid="routes-live-map-frame"
-            className="relative h-[380px] w-full overflow-hidden rounded-[28px] border border-slate-200/90 bg-slate-100 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:h-[440px]"
+            className={`relative isolate w-full overflow-hidden rounded-3xl bg-slate-100 dark:bg-slate-800 ${showFloatingCard && activeFloatingCardData
+              ? 'h-[380px] sm:h-[440px]'
+              : activeSession ? 'h-[clamp(210px,32svh,340px)]' : 'h-[clamp(245px,39svh,400px)]'}`}
           >
             {/* Live Google Maps Platform Canvas */}
             {googleMapsApiKey && isOnline ? <APIProvider apiKey={googleMapsApiKey} language="en-GB" libraries={GOOGLE_MAPS_LIBRARIES}>
@@ -859,23 +826,24 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
             /></APIProvider> : <RecordedMap center={mapCenter} online={isOnline} guidePath={guidePath} liveTracePath={liveTracePath} tracking={tracking} userLocation={userLocation} mapLayer={mapLayer} focusNonce={focusNonce}/> }
 
             {/* Left-edge compact floating map tools (never colliding with right-side route card) */}
-            <div className="pointer-events-auto absolute left-3 top-3 z-[420] flex flex-col gap-2">
+            <div className="pointer-events-auto absolute left-3 top-3 z-[420] flex flex-col items-start gap-2">
               <button
                 type="button"
                 onClick={handleLocateMe}
                 aria-label="Centre map on my GPS location"
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-slate-800 shadow-md ring-1 ring-slate-200/80 backdrop-blur-md transition hover:bg-white active:scale-95 dark:bg-slate-900/90 dark:text-white dark:ring-slate-700"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-white/95 text-slate-800 shadow-md ring-1 ring-slate-200/80 backdrop-blur-md transition hover:bg-white active:scale-95 dark:bg-slate-900/90 dark:text-white dark:ring-slate-700"
               >
-                <Crosshair className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                <Crosshair className="size-5 text-blue-600 dark:text-blue-400" />
               </button>
               <button
                 type="button"
                 onClick={handleCycleMapLayer}
+                title={`Map layer · ${mapLayerLabel}`}
                 aria-label={`Change map layer (currently ${mapLayerLabel})`}
-                className="flex h-10 items-center gap-1.5 rounded-full bg-white/95 px-3 text-[11px] font-bold text-slate-800 shadow-md ring-1 ring-slate-200/80 backdrop-blur-md transition hover:bg-white active:scale-95 dark:bg-slate-900/90 dark:text-white dark:ring-slate-700"
+                className="flex size-11 items-center justify-center rounded-full bg-white/95 text-[11px] font-bold text-slate-800 shadow-md ring-1 ring-slate-200/80 backdrop-blur-md transition hover:bg-white active:scale-95 dark:bg-slate-900/90 dark:text-white dark:ring-slate-700"
               >
-                <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                <span>{mapLayerLabel}</span>
+                <Layers className="size-5 text-blue-600 dark:text-blue-400" />
+                <span className="sr-only">{mapLayerLabel}</span>
               </button>
 
               {/* Accessible toggle to reveal/hide the interactive floating route card over the map */}
@@ -888,14 +856,15 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
                     setShowFloatingCard((v) => !v);
                   }}
                   aria-expanded={showFloatingCard}
-                  className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold shadow-md backdrop-blur-md transition active:scale-95 ${
+                  title={showFloatingCard ? 'Hide card' : 'Route card'}
+                  className={`flex size-11 items-center justify-center rounded-full text-[11px] font-bold shadow-md backdrop-blur-md transition active:scale-95 ${
                     showFloatingCard
                       ? 'bg-blue-600 text-white ring-1 ring-blue-500'
                       : 'bg-white/95 text-slate-800 ring-1 ring-slate-200/80 dark:bg-slate-900/90 dark:text-white dark:ring-slate-700'
                   }`}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{showFloatingCard ? 'Hide card' : 'Route card'}</span>
+                  <Sparkles className="size-5" />
+                  <span className="sr-only">{showFloatingCard ? 'Hide card' : 'Route card'}</span>
                 </button>
               )}
             </div>
@@ -913,295 +882,276 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
             )}
           </div>
 
-          {/* LARGE CENTRAL MOVING TIME READOUT */}
-          <div className="pt-1 text-center">
-            <p
-              data-testid="moving-time-clock"
-              className="text-[48px] font-black leading-none tracking-tight text-slate-950 tabular-nums dark:text-white sm:text-[56px]"
-            >
-              {formatMovingClock(elapsedSec)}
-            </p>
-            <div className="mt-1.5 flex items-center justify-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
-                MOVING TIME
-              </span>
-              {isPaused && (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-                  Paused
-                </span>
-              )}
-              {tracking && wakeLockActive && (
-                <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                  · Screen awake
-                </span>
-              )}
-            </div>
+          <div className="flex min-h-12 items-center gap-2 px-4">
+            <Route aria-hidden="true" className="size-4 shrink-0 text-blue-600 dark:text-blue-300" />
+            <span className="min-w-0 flex-1 text-sm font-bold">{activeRouteSummaryLabel}</span>
+            {!activeSession && (repeat || selectedTrail) && (
+              <button type="button" className="min-h-11 shrink-0 text-xs font-bold text-blue-700 dark:text-blue-300"
+                onClick={() => {
+                  triggerGymHaptic('tap');
+                  setRepeat(null);
+                  setFinishedCardData(null);
+                  setSelectedTrailId(null);
+                  setShowFloatingCard(false);
+                }}>
+                Free GPS
+              </button>
+            )}
+            <span className="text-xs text-slate-600 dark:text-slate-300">{mapLayerLabel}</span>
           </div>
-
-          {/* EXACT 3-OVER-2 FIVE-METRIC RECTANGULAR CARD GRID */}
-          <div data-testid="five-metric-grid" className="space-y-2.5">
-            {/* Top Row: 3 equal-width cards */}
-            <div className="grid grid-cols-3 gap-2.5">
-              {activeMetricLayout.topRow.map((tile) => (
-                <div
-                  key={tile.id}
-                  data-testid={`metric-card-${tile.id}`}
-                  className="flex min-h-[86px] flex-col items-center justify-center rounded-[20px] border border-slate-200/80 bg-white px-2.5 py-3 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900"
+          {activeSession && (
+            <div className="space-y-3 border-t border-slate-100 px-3 pb-4 dark:border-slate-800">
+              <div className="pt-3 text-center">
+                <p
+                  data-testid="moving-time-clock"
+                  className="font-display text-4xl font-extrabold leading-none tracking-tight text-slate-950 tabular-nums dark:text-white sm:text-5xl"
                 >
-                  <span className="text-[24px] font-black leading-tight tracking-tight text-slate-950 tabular-nums dark:text-white sm:text-[26px]">
-                    {tile.value}
+                  {formatMovingClock(elapsedSec)}
+                </p>
+                <div className="mt-1.5 flex items-center justify-center gap-2">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Moving time
                   </span>
-                  <span className="mt-1 text-[10.5px] font-semibold leading-tight text-slate-500 dark:text-slate-400">
-                    {tile.label}
-                  </span>
+                  {isPaused && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                      Paused
+                    </span>
+                  )}
+                  {tracking && wakeLockActive && (
+                    <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                      · Screen awake
+                    </span>
+                  )}
                 </div>
-              ))}
-            </div>
+              </div>
 
-            {/* Bottom Row: 2 equal-width cards */}
-            <div className="grid grid-cols-2 gap-2.5">
-              {activeMetricLayout.bottomRow.map((tile) => (
-                <div
-                  key={tile.id}
-                  data-testid={`metric-card-${tile.id}`}
-                  title={tile.hint}
-                  className="flex min-h-[86px] flex-col items-center justify-center rounded-[20px] border border-slate-200/80 bg-white px-3 py-3 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <span className="text-[24px] font-black leading-tight tracking-tight text-slate-950 tabular-nums dark:text-white sm:text-[26px]">
-                    {tile.value}
-                  </span>
-                  <span className="mt-1 text-[10.5px] font-semibold leading-tight text-slate-500 dark:text-slate-400">
-                    {tile.label}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* TWO WIDE PILL-SHAPED ACTION BUTTONS SIDE BY SIDE AT BOTTOM */}
-          <div className="space-y-2.5 pt-1">
-            {activeSession ? (
-              <>
-                <div className="grid grid-cols-2 gap-3">
-                  <motion.button
-                    type="button"
-                    data-testid="route-pause-resume-btn"
-                    whileTap={prefersReduced ? undefined : { scale: 0.97 }}
-                    transition={TACTILE_SPRING}
-                    onClick={handleTogglePauseResume}
-                    className="flex min-h-[56px] items-center justify-center gap-2 rounded-full bg-blue-600 px-5 text-base font-bold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700"
-                  >
-                    {isPaused ? (
-                      <>
-                        <Play className="h-4.5 w-4.5 fill-current" />
-                        <span>Resume</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pause className="h-4.5 w-4.5 fill-current" />
-                        <span>Pause</span>
-                      </>
-                    )}
-                  </motion.button>
-
-                  <motion.button
-                    type="button"
-                    data-testid="route-finish-btn"
-                    whileTap={prefersReduced ? undefined : { scale: 0.97 }}
-                    transition={TACTILE_SPRING}
-                    onClick={handleFinishSession}
-                    className="flex min-h-[56px] items-center justify-center gap-2 rounded-full border-2 border-slate-300 bg-white px-5 text-base font-bold text-slate-900 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
-                  >
-                    <Square className="h-4 w-4 fill-current" />
-                    <span>Finish</span>
-                  </motion.button>
-                </div>
-
-                {isPaused && (
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      onClick={handleDiscardSession}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Discard paused session</span>
-                    </button>
+              <dl data-testid="five-metric-grid" className="grid grid-cols-6 gap-y-3 text-center sm:grid-cols-5">
+                {[...activeMetricLayout.topRow, ...activeMetricLayout.bottomRow].map((tile, index) => (
+                  <div key={tile.id} data-testid={`metric-card-${tile.id}`} title={tile.hint}
+                    className={`flex flex-col-reverse justify-end gap-1 px-1 sm:col-span-1 ${index < 3 ? 'col-span-2' : 'col-span-3'}`}>
+                    <dt className="text-xs font-medium text-slate-600 dark:text-slate-300">{tile.label}</dt>
+                    <dd className="font-display text-lg font-extrabold tabular-nums text-blue-700 dark:text-blue-300 sm:text-xl">
+                      {tile.value}
+                    </dd>
                   </div>
-                )}
-              </>
-            ) : (
+                ))}
+              </dl>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2.5 pt-1">
+          {activeSession ? (
+            <>
               <div className="grid grid-cols-2 gap-3">
                 <motion.button
                   type="button"
-                  data-testid="route-start-btn"
+                  data-testid="route-pause-resume-btn"
                   whileTap={prefersReduced ? undefined : { scale: 0.97 }}
                   transition={TACTILE_SPRING}
-                  onClick={handleStartActivity}
-                  className="flex min-h-[56px] items-center justify-center gap-2 rounded-full bg-blue-600 px-4 text-sm font-bold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700 sm:text-base"
+                  onClick={handleTogglePauseResume}
+                  className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 text-base font-bold text-white transition hover:bg-blue-700"
                 >
-                  <Play className="h-4 w-4 fill-current" />
-                  <span className="truncate">{primaryStartLabel}</span>
-                </motion.button>
-
-                {finishedCardData ? (
-                  <motion.button
-                    type="button"
-                    data-testid="open-finished-share-card-btn"
-                    whileTap={prefersReduced ? undefined : { scale: 0.97 }}
-                    transition={TACTILE_SPRING}
-                    onClick={() => {
-                      triggerGymHaptic('tap');
-                      setModalCardData(finishedCardData);
-                    }}
-                    className="flex min-h-[56px] items-center justify-center gap-2 rounded-full border-2 border-slate-300 bg-white px-4 text-sm font-bold text-slate-900 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800 sm:text-base"
-                  >
-                    <Share2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Share Card</span>
-                  </motion.button>
-                ) : (
-                  <motion.button
-                    type="button"
-                    whileTap={prefersReduced ? undefined : { scale: 0.97 }}
-                    transition={TACTILE_SPRING}
-                    onClick={() => {
-                      triggerGymHaptic('tap');
-                      savedRoutesSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-                    }}
-                    className="flex min-h-[56px] items-center justify-center gap-2 rounded-full border-2 border-slate-300 bg-white px-4 text-sm font-bold text-slate-900 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800 sm:text-base"
-                  >
-                    <Mountain className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Saved Trails</span>
-                  </motion.button>
-                )}
-              </div>
-            )}
-
-            <p className="px-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {tracking?'Keep Gymie open. Background gaps may interrupt GPS.':'Starting uses location and, for steps, motion if available. Motion steps and energy are estimates.'}
-              {!estWeightKg&&' Add your weight in Account to estimate energy.'}
-              {liveElevationGainM!==null&&' · Ascent '+liveElevationGainM+' m'}
-            </p>
-            <div className="flex flex-wrap gap-3 px-2 text-sm font-bold text-blue-700 dark:text-blue-300">
-              {onOpenCoach&&<button className="min-h-11" onClick={onOpenCoach}>Ask a coach</button>}
-              {onOpenReports&&<button className="min-h-11" onClick={onOpenReports}>Reports</button>}
-            </div>
-            <label className="flex min-h-11 items-center gap-2 px-2 text-xs text-slate-700 dark:text-slate-200">
-              <input type="checkbox" className="h-5 w-5 shrink-0" checked={saveTrace} onChange={e=>setSaveTrace(e.target.checked)}/>
-              Keep GPS path in history for replay. Active drafts include GPS points. Drafts and saved activities can sync to your signed-in account.
-            </label>
-            {/* Calm feedback / permission message */}
-            {statusNote && (
-              <div className="flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs font-medium text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                <span role="status">{statusNote}</span>
-              </div>
-            )}
-          </div>
-
-          {/* CONCISE EXPANDABLE HIKING ELEVATION & TRAIL DETAIL STRIP (Section 3 — never clutters 5-card grid) */}
-          {(activityType === 'Hike' || selectedTrail) && (
-            <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerGymHaptic('tap');
-                  setHikeDetailOpen((v) => !v);
-                }}
-                aria-expanded={hikeDetailOpen}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Mountain className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                      {selectedTrail ? `${selectedTrail.name} · Trail details` : 'Hiking elevation & pacing'}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Live climb:{' '}
-                      <strong className="text-slate-800 dark:text-slate-200">
-                        {liveElevationGainM !== null ? `${liveElevationGainM} m` : '-'}
-                      </strong>
-                      {selectedTrail ? ` · Route climb ${selectedTrail.elevationM} m` : ''}
-                    </p>
-                  </div>
-                </div>
-                <ChevronDown
-                  className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
-                    hikeDetailOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              <CollapsibleSection open={hikeDetailOpen}>
-                <div className="space-y-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
-                  {selectedTrail ? (
+                  {isPaused ? (
                     <>
-                      <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
-                        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                          {selectedTrail.distanceKm} km loop
-                        </span>
-                        <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                          {selectedTrail.elevationM} m climb
-                        </span>
-                        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                          {selectedTrail.difficulty}
-                        </span>
-                        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                          ~{selectedTrail.zone2Minutes} min Zone 2
-                        </span>
-                      </div>
-                      <p>{selectedTrail.highlights}</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        <strong className="text-slate-700 dark:text-slate-200">Parking:</strong>{' '}
-                        {selectedTrail.parkingNote}
-                      </p>
+                      <Play className="h-4.5 w-4.5 fill-current" />
+                      <span>Resume</span>
                     </>
                   ) : (
-                    <p>
-                      Free GPS hike mode. Steady aerobic Zone 2 target is{' '}
-                      <strong>
-                        {zone2?zone2.minBpm+'–'+zone2.maxBpm+' bpm':'Add your age to estimate a range'}
-                      </strong>{' '}
-                      (a brisk conversational pace). Elevation gain updates automatically when your
-                      phone provides GPS altitude readings.
-                    </p>
+                    <>
+                      <Pause className="h-4.5 w-4.5 fill-current" />
+                      <span>Pause</span>
+                    </>
                   )}
+                </motion.button>
+
+                <motion.button
+                  type="button"
+                  data-testid="route-finish-btn"
+                  whileTap={prefersReduced ? undefined : { scale: 0.97 }}
+                  transition={TACTILE_SPRING}
+                  onClick={handleFinishSession}
+                  className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-blue-50 px-5 text-base font-bold text-slate-900 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
+                >
+                  <Square className="h-4 w-4 fill-current" />
+                  <span>Finish</span>
+                </motion.button>
+              </div>
+
+              {isPaused && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={handleDiscardSession}
+                    className="inline-flex min-h-11 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Discard paused session</span>
+                  </button>
                 </div>
-              </CollapsibleSection>
+              )}
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <motion.button
+                type="button"
+                data-testid="route-start-btn"
+                whileTap={prefersReduced ? undefined : { scale: 0.97 }}
+                transition={TACTILE_SPRING}
+                onClick={handleStartActivity}
+                className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-blue-600 px-2 text-sm font-bold text-white transition hover:bg-blue-700 sm:text-base"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                <span>{primaryStartLabel}</span>
+              </motion.button>
+
+              {finishedCardData ? (
+                <motion.button
+                  type="button"
+                  data-testid="open-finished-share-card-btn"
+                  whileTap={prefersReduced ? undefined : { scale: 0.97 }}
+                  transition={TACTILE_SPRING}
+                  onClick={() => {
+                    triggerGymHaptic('tap');
+                    setModalCardData(finishedCardData);
+                  }}
+                  className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-blue-50 px-2 text-sm font-bold text-blue-800 transition hover:bg-blue-100 dark:bg-slate-800 dark:text-blue-200 dark:hover:bg-slate-700 sm:text-base"
+                >
+                  <Share2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span>Share Card</span>
+                </motion.button>
+              ) : (
+                <motion.button
+                  type="button"
+                  whileTap={prefersReduced ? undefined : { scale: 0.97 }}
+                  transition={TACTILE_SPRING}
+                  onClick={() => {
+                    triggerGymHaptic('tap');
+                    openSavedRoutes();
+                  }}
+                  className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-blue-50 px-2 text-sm font-bold text-blue-800 transition hover:bg-blue-100 dark:bg-slate-800 dark:text-blue-200 dark:hover:bg-slate-700 sm:text-base"
+                >
+                  <Mountain className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span>Saved Trails</span>
+                </motion.button>
+              )}
             </div>
           )}
-        </section>
 
-        {/* ====================================================================
-            SECTION 2: SAVED HIKING ROUTES & DISCOVERY (Preserved in full)
-           ==================================================================== */}
-        <section
-          ref={savedRoutesSectionRef}
-          id="saved-hiking-routes"
-          aria-label="Hiking routes and discovery"
-          className="space-y-3 pt-1"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-extrabold tracking-tight text-slate-950 dark:text-white">
-                Saved Hiking Routes
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Load a local guide or repeat an activity from history. Trail lines are approximate. Check access and follow posted signs.
-              </p>
+          <p className="px-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            {tracking?'Keep Gymie open. Background gaps may interrupt GPS.':'Starting uses location and motion sensors when available. Steps and energy are estimates.'}
+            {!estWeightKg&&' Add your weight in Account to estimate energy.'}
+            {liveElevationGainM!==null&&' · Ascent '+liveElevationGainM+' m'}
+          </p>
+          <label className="flex min-h-11 items-center gap-2 px-2 text-xs text-slate-700 dark:text-slate-200">
+            <input type="checkbox" className="h-5 w-5 shrink-0" checked={saveTrace} onChange={e=>setSaveTrace(e.target.checked)}/>
+            Save GPS path for replay. Drafts include GPS points. Drafts and activities can sync to your account.
+          </label>
+          {/* Calm feedback / permission message */}
+          {statusNote && (
+            <div className="flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs font-medium text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+              <span role="status">{statusNote}</span>
             </div>
+          )}
+        </div>
 
+        {/* CONCISE EXPANDABLE HIKING ELEVATION & TRAIL DETAIL STRIP (Section 3 — never clutters 5-card grid) */}
+        {(activityType === 'Hike' || selectedTrail) && (
+          <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => {
+                triggerGymHaptic('tap');
+                setHikeDetailOpen((v) => !v);
+              }}
+              aria-expanded={hikeDetailOpen}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Mountain className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                    {selectedTrail ? `${selectedTrail.name} · Trail details` : 'Hiking elevation & pacing'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Live climb:{' '}
+                    <strong className="text-slate-800 dark:text-slate-200">
+                      {liveElevationGainM !== null ? `${liveElevationGainM} m` : '-'}
+                    </strong>
+                    {selectedTrail ? ` · Route climb ${selectedTrail.elevationM} m` : ''}
+                  </p>
+                </div>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                  hikeDetailOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            <CollapsibleSection open={hikeDetailOpen}>
+              <div className="space-y-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
+                {selectedTrail ? (
+                  <>
+                    <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                        {selectedTrail.distanceKm} km loop
+                      </span>
+                      <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        {selectedTrail.elevationM} m climb
+                      </span>
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                        {selectedTrail.difficulty}
+                      </span>
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                        ~{selectedTrail.zone2Minutes} min Zone 2
+                      </span>
+                    </div>
+                    <p>{selectedTrail.highlights}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <strong className="text-slate-700 dark:text-slate-200">Parking:</strong>{' '}
+                      {selectedTrail.parkingNote}
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Free GPS hike mode. Steady aerobic Zone 2 target is{' '}
+                    <strong>
+                      {zone2?zone2.minBpm+'–'+zone2.maxBpm+' bpm':'Add your age to estimate a range'}
+                    </strong>{' '}
+                    (a brisk conversational pace). Elevation gain updates automatically when your
+                    phone provides GPS altitude readings.
+                  </p>
+                )}
+              </div>
+            </CollapsibleSection>
+          </div>
+        )}
+      </section>
+
+      <details ref={savedRoutesSectionRef} id="saved-hiking-routes" className="group/trails scroll-mt-24 rounded-2xl bg-white dark:bg-slate-900">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2.5 px-4 text-sm font-bold">
+          <Mountain className="size-4 text-blue-600 dark:text-blue-300" />
+          Saved hiking routes
+          <ChevronDown className="ml-auto size-4 group-open/trails:rotate-180" />
+        </summary>
+        <section aria-label="Hiking routes and discovery" className="space-y-3 px-4 pb-4">
+          <div className="space-y-2">
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              Load a local guide or repeat an activity from history. Trail lines are approximate. Check access and follow posted signs.
+            </p>
             {/* Difficulty filter */}
-            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-50 p-1 dark:bg-slate-800">
               {(['All', 'Easy', 'Moderate', 'Challenging'] as const).map((level) => (
                 <button
                   key={level}
                   type="button"
+                  aria-pressed={difficultyFilter === level}
                   onClick={() => setDifficultyFilter(level)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`min-h-11 flex-1 rounded-xl px-2 py-1 text-xs font-bold transition ${
                     difficultyFilter === level
-                      ? 'bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
@@ -1218,10 +1168,10 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
             onClick={() => {
               triggerGymHaptic('tap');
               setSelectedTrailId(null); setRepeat(null); setFinishedCardData(null);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              window.scrollTo({ top: 0, behavior: prefersReduced ? 'instant' : 'smooth' });
             }}
             className={`flex w-full items-center justify-between rounded-2xl border p-3.5 text-left transition ${
-              selectedTrailId === null
+              !repeat && selectedTrailId === null
                 ? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/30'
                 : 'border-slate-200 bg-white hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900'
             }`}
@@ -1240,22 +1190,22 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
               </div>
             </div>
             <span className="shrink-0 text-xs font-bold text-blue-600 dark:text-blue-400">
-              {selectedTrailId === null ? 'Selected' : 'Use'}
+              {!repeat && selectedTrailId === null ? 'Selected' : 'Use'}
             </span>
           </button>
 
           {/* All existing JHB_TRAILS preserved intact */}
-          <div className="grid grid-cols-1 gap-3">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {filteredTrails.map((trail) => {
-              const isSelected = selectedTrailId === trail.id;
+              const isSelected = !repeat && selectedTrailId === trail.id;
               return (
                 <div
                   key={trail.id}
                   data-testid={`saved-trail-${trail.id}`}
-                  className={`rounded-2xl border p-4 transition ${
+                  className={`py-4 transition ${
                     isSelected
-                      ? 'border-blue-600 bg-blue-50/50 dark:border-blue-500 dark:bg-blue-950/25'
-                      : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
+                      ? 'rounded-xl bg-blue-50 px-3 dark:bg-blue-950/40'
+                      : 'bg-transparent'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1270,15 +1220,17 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
                     <button
                       type="button"
                       disabled={activeSession}
+                      aria-pressed={isSelected}
+                      aria-label={`${isSelected ? 'On map' : 'Load trail'} · ${trail.name}`}
                       onClick={() => {
                         triggerGymHaptic('tap');
                         setSelectedTrailId(trail.id);
                         setRepeat(null);
                         setFinishedCardData(null);
                         setShowFloatingCard(true);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        window.scrollTo({ top: 0, behavior: prefersReduced ? 'instant' : 'smooth' });
                       }}
-                      className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                      className={`min-h-11 shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                         isSelected
                           ? 'bg-blue-600 text-white'
                           : 'border border-slate-300 bg-white text-slate-800 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
@@ -1294,211 +1246,211 @@ export const TrailsView: React.FC<TrailsViewProps> = ({
                     <span>~{trail.zone2Minutes} min Zone 2</span>
                   </div>
 
-                  <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  <details>
+                    <summary className="mt-1 cursor-pointer py-3 text-xs font-bold text-blue-700 dark:text-blue-300">Highlights and parking</summary>
+                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                     {trail.highlights}
                   </p>
                   <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                     <strong className="text-slate-700 dark:text-slate-300">Parking:</strong>{' '}
                     {trail.parkingNote}
                   </p>
+                  </details>
                 </div>
               );
             })}
           </div>
         </section>
 
-        {/* ====================================================================
-            SECTION 4: MANUAL ACTIVITY LOG FALLBACK (Collapsible)
-           ==================================================================== */}
-        <section className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => {
-              triggerGymHaptic('tap');
-              setManualLogOpen((v) => !v);
-            }}
-            aria-expanded={manualLogOpen}
-            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
-          >
-            <div className="flex items-center gap-2.5">
-              <Plus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <div>
-                <p className="text-sm font-bold text-slate-950 dark:text-white">
-                  Log an activity manually
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  For treadmill runs, indoor rides, watch imports or when GPS is off
-                </p>
-              </div>
+      </details>
+
+      <section className="rounded-2xl bg-white dark:bg-slate-900">
+        <button
+          type="button"
+          onClick={() => {
+            triggerGymHaptic('tap');
+            setManualLogOpen((v) => !v);
+          }}
+          aria-expanded={manualLogOpen}
+          className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
+        >
+          <div className="flex items-center gap-2.5">
+            <Plus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <div>
+              <p className="text-sm font-bold text-slate-950 dark:text-white">
+                Log an activity manually
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                For treadmill runs, indoor rides, watch imports or when GPS is off
+              </p>
             </div>
-            <ChevronDown
-              className={`h-4 w-4 text-slate-400 transition-transform ${
-                manualLogOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-
-          <CollapsibleSection open={manualLogOpen}>
-            <form
-              onSubmit={handleManualSave}
-              className="space-y-3 border-t border-slate-100 px-4 py-4 dark:border-slate-800"
-            >
-              <div className="grid grid-cols-3 gap-2.5">
-                <label className="block">
-                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                    Distance (km)
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.1"
-                    max="250"
-                    inputMode="decimal"
-                    value={manualKm}
-                    onChange={(e) => setManualKm(e.target.value)}
-                    placeholder="5.20"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                    Time (min)
-                  </span>
-                  <input
-                    type="number"
-                    step="1"
-                    min="1"
-                    max="1440"
-                    inputMode="numeric"
-                    value={manualMin}
-                    onChange={(e) => setManualMin(e.target.value)}
-                    placeholder="32"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                    Climb (m)
-                  </span>
-                  <input
-                    type="number"
-                    step="1"
-                    min="0"
-                    max="9000"
-                    inputMode="numeric"
-                    value={manualElev}
-                    onChange={(e) => setManualElev(e.target.value)}
-                    placeholder="Optional"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </label>
-              </div>
-
-              {manualError && (
-                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                  {manualError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-blue-600 px-5 text-sm font-bold text-white transition hover:bg-blue-700"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Save {getActivityLabel(activityType)} to History</span>
-              </button>
-            </form>
-          </CollapsibleSection>
-        </section>
-
-        {/* ====================================================================
-            SECTION 5: RECENT ACTIVITY HISTORY (With Shuffle & Share Card reopen)
-           ==================================================================== */}
-        <section aria-label="Recent route activity history" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-extrabold tracking-tight text-slate-950 dark:text-white">
-              {profile.name}’s Recent Activities
-            </h3>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {profileSessions.length} saved
-            </span>
           </div>
+          <ChevronDown
+            className={`h-4 w-4 text-slate-400 transition-transform ${
+              manualLogOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
 
-          {profileSessions.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-6 text-center dark:border-slate-800 dark:bg-slate-900">
-              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                No activities logged yet
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Start a GPS hike, run, walk or cycle above — your completed route card will appear
-                here ready to shuffle and share.
-              </p>
+        <CollapsibleSection open={manualLogOpen}>
+          <form
+            onSubmit={handleManualSave}
+            className="space-y-3 border-t border-slate-100 px-4 py-4 dark:border-slate-800"
+          >
+            <div className="grid grid-cols-3 gap-2.5">
+              <label className="block">
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  Distance (km)
+                </span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.1"
+                  max="250"
+                  inputMode="decimal"
+                  value={manualKm}
+                  onChange={(e) => setManualKm(e.target.value)}
+                  placeholder="5.20"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  Time (min)
+                </span>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="1440"
+                  inputMode="numeric"
+                  value={manualMin}
+                  onChange={(e) => setManualMin(e.target.value)}
+                  placeholder="32"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  Climb (m)
+                </span>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="9000"
+                  inputMode="numeric"
+                  value={manualElev}
+                  onChange={(e) => setManualElev(e.target.value)}
+                  placeholder="Optional"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </label>
             </div>
-          ) : (
-            <div className="space-y-2.5">
-              {profileSessions.map((session) => {
-                const sec = session.movingSeconds ?? session.durationMin * 60;
-                const avg = calculateAveragePaceOrSpeed(
-                  sec,
-                  session.distanceKm,
-                  session.activityType,
-                );
-                const unit = session.activityType === 'Cycle' ? 'km/h' : '/km';
-                return (
-                  <div
-                    key={session.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                          {getActivityLabel(session.activityType)}
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          {session.loggedDate}
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-sm font-bold text-slate-950 dark:text-white">
-                        {session.trailName}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-600 tabular-nums dark:text-slate-400">
-                        <strong className="text-slate-900 dark:text-slate-200">
-                          {session.distanceKm.toFixed(2)} km
-                        </strong>{' '}
-                        · {formatMovingClock(sec)}{session.caloriesBurned>0?' · ~'+session.caloriesBurned+' kcal':' · Energy unavailable'}{session.steps!=null?' · ~'+session.steps+' steps':''}
-                        {avg ? ` · ${avg} ${unit}` : ''}
-                        {typeof session.elevationGainM === 'number'
-                          ? ` · +${session.elevationGainM} m`
-                          : ''}
-                      </p>
+
+            {manualError && (
+              <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                {manualError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-blue-600 px-5 text-sm font-bold text-white transition hover:bg-blue-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Save {getActivityLabel(activityType)} to History</span>
+            </button>
+          </form>
+        </CollapsibleSection>
+      </section>
+
+      <section aria-label="Recent route activity history" className="space-y-3 rounded-2xl bg-white p-4 dark:bg-slate-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-extrabold tracking-tight text-slate-950 dark:text-white">
+            {profile.name}’s Recent Activities
+          </h2>
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {profileSessions.length} saved
+          </span>
+        </div>
+
+        {profileSessions.length === 0 ? (
+          <div className="py-3 text-center">
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              No activities logged yet
+            </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Start a GPS hike, run, walk or cycle above — your completed route card will appear
+              here ready to shuffle and share.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {profileSessions.map((session) => {
+              const sec = session.movingSeconds ?? session.durationMin * 60;
+              const avg = calculateAveragePaceOrSpeed(
+                sec,
+                session.distanceKm,
+                session.activityType,
+              );
+              const unit = session.activityType === 'Cycle' ? 'km/h' : '/km';
+              return (
+                <div
+                  key={session.id}
+                  className="flex items-center justify-between gap-3 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        {getActivityLabel(session.activityType)}
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {session.loggedDate}
+                      </span>
                     </div>
-
-                    <div className="flex flex-col items-stretch gap-2">
-                    <button type="button" className="min-h-11 text-sm font-bold text-blue-700 dark:text-blue-300" disabled={activeSession} onClick={()=>{
-                      setActivityType(session.activityType);setRepeat(session);
-                      setSelectedTrailId(session.trailId);setFinishedCardData(null);setUserLocation(null);
-                      window.scrollTo({top:0,behavior:prefersReduced?'instant':'smooth'});
-                    }}>Repeat</button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenSavedSessionCard(session)}
-                      className="flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <Share2 className="h-3.5 w-3.5" />
-                      <span>Card</span>
-                    </button></div>
+                    <p className="mt-1 text-sm font-bold text-slate-950 dark:text-white">
+                      {session.trailName}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600 tabular-nums dark:text-slate-400">
+                      <strong className="text-slate-900 dark:text-slate-200">
+                        {session.distanceKm.toFixed(2)} km
+                      </strong>{' '}
+                      · {formatMovingClock(sec)}{session.caloriesBurned>0?' · ~'+session.caloriesBurned+' kcal':' · Energy unavailable'}{session.steps!=null?' · ~'+session.steps+' steps':''}
+                      {avg ? ` · ${avg} ${unit}` : ''}
+                      {typeof session.elevationGainM === 'number'
+                        ? ` · +${session.elevationGainM} m`
+                        : ''}
+                    </p>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
 
-        {/* ====================================================================
-            SECTION 6: HONEST DEVICE & iOS PWA GPS LIMITATIONS NOTE
-           ==================================================================== */}
+                  <div className="flex flex-col items-stretch gap-2">
+                  <button type="button" className="min-h-11 text-sm font-bold text-blue-700 dark:text-blue-300" disabled={activeSession} onClick={()=>{
+                    setActivityType(session.activityType);setRepeat(session);
+                    setSelectedTrailId(session.trailId);setFinishedCardData(null);setUserLocation(null);
+                    window.scrollTo({top:0,behavior:prefersReduced?'instant':'smooth'});
+                  }}>Repeat</button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSavedSessionCard(session)}
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Card</span>
+                  </button></div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="flex flex-wrap gap-3 px-2 text-sm font-bold text-blue-700 dark:text-blue-300">
+        {onOpenCoach&&<button className="min-h-11" onClick={onOpenCoach}>Ask a coach</button>}
+        {onOpenReports&&<button className="min-h-11" onClick={onOpenReports}>Reports</button>}
+      </div>
         <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/60">
           <button
             type="button"

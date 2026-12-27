@@ -78,17 +78,17 @@ function DailyPanel({ profile, day, exercises, onStart, date }: Props & {date: s
     save({[field]: selected.includes(item) ? selected.filter(value => value !== item) : [...selected, item]});
   }
   return (
-    <section aria-label="Daily training" className="rounded-2xl border border-slate-200 bg-white p-2 dark:border-slate-800 dark:bg-[#111827]">
-      <div className="grid grid-cols-3 gap-1">
+    <section aria-label="Daily training" className="min-w-0">
+      <div className="grid grid-cols-3 gap-2">
         {tabs.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" aria-expanded={tab === id} onClick={() => setTab(tab === id ? null : id)}
-            className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-xs font-bold aria-expanded:bg-blue-50 aria-expanded:text-blue-700 sm:flex-row sm:gap-2 dark:aria-expanded:bg-blue-950 dark:aria-expanded:text-blue-200">
+            className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-2xl bg-white px-1 py-2 text-xs font-semibold text-slate-700 hover:bg-blue-50 aria-expanded:bg-blue-50 aria-expanded:text-blue-800 aria-expanded:ring-1 aria-expanded:ring-blue-500 sm:flex-row sm:gap-2 dark:bg-[#111827] dark:text-slate-200 dark:hover:bg-slate-800 dark:aria-expanded:bg-blue-950 dark:aria-expanded:text-blue-200">
             <Icon aria-hidden="true" className="h-4 w-4 text-blue-600 dark:text-blue-400" />{label}
           </button>
         ))}
       </div>
       {tab === 'daily' && (
-        <div className="grid gap-5 px-2 py-4 sm:px-4 md:grid-cols-2 md:gap-8">
+        <div className="mt-3 grid gap-6 rounded-2xl bg-white p-4 sm:p-5 md:grid-cols-2 md:gap-8 dark:bg-[#111827]">
           <div className="space-y-3">
             <h2 className="font-display text-lg font-bold">How’s your energy, {profile.name}?</h2>
             <div className="grid grid-cols-3 gap-2">
@@ -167,7 +167,7 @@ function CircuitPreview({kind, exercises, onStart}: Pick<Props, 'exercises' | 'o
   if (!current) return <p className="p-3 text-sm">This circuit needs the full exercise library.</p>;
   const name = kind === 'warmup' ? 'Warm-up' : 'Recovery stretches';
   return (
-    <div className="grid items-center gap-4 px-2 py-4 sm:grid-cols-2 sm:px-4">
+    <div className="mt-3 grid items-center gap-5 rounded-2xl bg-white p-4 sm:grid-cols-2 sm:p-5 dark:bg-[#111827]">
       <div>
         <h2 className="mb-2 font-display text-lg font-bold">{name} · 5 min</h2>
         <p className={subtle}>Select a movement to preview it. Allow 30 seconds between movements.</p>

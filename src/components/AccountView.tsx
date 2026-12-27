@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { openAccountSection } from './AccountSection';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -440,62 +441,27 @@ export const AccountView: React.FC<AccountViewProps> = ({
   ];
 
   return (
-    <div data-testid="account-view" className="space-y-6">
-      {/* Hero Active Member Profile Card */}
-      <section className="relative overflow-hidden rounded-[28px] border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-[#111827]">
-        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-blue-600 font-display text-2xl font-black text-white shadow-sm">
-              {activeProfile.name.slice(0, 2).toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-extrabold tracking-widest text-blue-600 uppercase dark:text-blue-400">
-                Active Account · {memberKeys.length} of {MAX_GROUP_MEMBERS} people
-              </p>
-              <h1 className="mt-0.5 font-display text-2xl font-black tracking-tight text-slate-900 sm:text-3xl dark:text-white">
-                {activeProfile.name}
-              </h1>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {activeProfile.goal} ·{' '}
-                <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-200">
-                  {activeProfile.targetCalories} kcal · {activeProfile.targetProtein}g protein · {activeProfile.targetFibre ?? 30}g fibre
-                </span>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <motion.button
-              type="button"
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.96 }}
-              transition={TACTILE_SPRING}
-              onClick={onOpenFirstRunSetup}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-blue-600 px-4 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-              <span>Run Onboarding Wizard</span>
-            </motion.button>
-            <motion.button
-              type="button"
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.96 }}
-              transition={TACTILE_SPRING}
-              onClick={onReplaySplash}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 text-xs font-bold text-slate-800 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span>Replay Splash</span>
-            </motion.button>
+    <div data-testid="account-view" className="account-index">
+      <section className="account-heading">
+        <div className="account-identity">
+          <span aria-hidden>{activeProfile.name.slice(0, 2).toUpperCase()}</span>
+          <div>
+            <p>Account</p>
+            <h1>{activeProfile.name}</h1>
+            <p>{activeProfile.goal}{activeProfile.clubBranch ? ' · '+activeProfile.clubBranch : ''}</p>
           </div>
         </div>
+        <div className="account-actions">
+          <button type="button" onClick={onOpenFirstRunSetup}><SlidersHorizontal size={16} aria-hidden/>Edit setup</button>
+          <button type="button" onClick={onReplaySplash}><Sparkles size={16} aria-hidden/>Replay splash</button>
+        </div>
       </section>
-
-      {/* Main 2-Column Account & Settings Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* LEFT COLUMN */}
-        <section className="space-y-6 lg:col-span-7">
-          {/* Physical Profile & Personalised Energy Model (§03) */}
+      <div className="account-groups">
+        <section>
+          <h2>Personal</h2>
+          <div className="account-list">
+          <details className="setting-row" >
+            <summary><Calculator size={19} aria-hidden/><span>Profile &amp; daily targets</span><ChevronDown size={17} aria-hidden/></summary>
           <form
             onSubmit={handleQuickSaveProfile}
             className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]"
@@ -503,7 +469,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
-                  {activeProfile.name}’s Physical Profile &amp; Daily Targets
+                  Daily targets
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   Used to estimate daily calorie needs and active exercise expenditure (metric units).
@@ -720,239 +686,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
               Save Profile &amp; Targets
             </button>
           </form>
-
-          {/* Appearance, Accessibility & Language (§09, §22, §26, §38, §44) */}
-          <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-                <Palette className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
-                  Appearance, Accessibility &amp; Language
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  WCAG AA contrast, high-contrast option, text scaling up to 130%, and locale formatting.
-                </p>
-              </div>
-            </div>
-
-            {/* Light/Dark + High Contrast */}
-            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-xs font-bold text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                {theme === 'dark' ? (
-                  <>
-                    <Sun className="h-4 w-4 text-amber-400" />
-                    <span>Switch to Light Mode</span>
-                  </>
-                ) : (
-                  <>
-                    <Moon className="h-4 w-4 text-slate-700" />
-                    <span>Switch to Dark Mode</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={appPreferences.highContrast}
-                onClick={() => onUpdateAppPreferences({ highContrast: !appPreferences.highContrast })}
-                className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 text-xs font-bold transition-colors ${
-                  appPreferences.highContrast
-                    ? 'border-blue-600 bg-blue-600 text-white'
-                    : 'border-slate-200 bg-slate-50 text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
-                }`}
-              >
-                <Contrast className="h-4 w-4" />
-                <span>High-Contrast Mode: {appPreferences.highContrast ? 'On' : 'Off'}</span>
-              </button>
-            </div>
-
-            {/* Text Size Scaling (§22) */}
-            <div className="mt-4">
-              <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <Type className="h-3.5 w-3.5" />
-                <span>Text Size Scaling</span>
-              </p>
-              <div className="mt-2 grid grid-cols-3 gap-2">
-                {([100, 115, 130] as GymieTextScale[]).map((scale) => {
-                  const active = appPreferences.textScale === scale;
-                  return (
-                    <button
-                      key={scale}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onUpdateAppPreferences({ textScale: scale })}
-                      className={`min-h-[44px] rounded-xl border text-xs font-extrabold transition-colors ${
-                        active
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                      }`}
-                    >
-                      {scale === 100 ? 'Default (100%)' : scale === 115 ? 'Large (115%)' : 'Extra Large (130%)'}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Configurable Brand Accent Palette (§38 / §44) */}
-            <div className="mt-4">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Brand Accent Palette
-              </p>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {ACCENT_PALETTES.map((pal) => {
-                  const active = appPreferences.accentId === pal.id;
-                  return (
-                    <button
-                      key={pal.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onUpdateAppPreferences({ accentId: pal.id as GymieAccentId })}
-                      className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-left text-xs font-bold transition-colors ${
-                        active
-                          ? 'border-blue-600 bg-blue-50 text-slate-950 dark:border-blue-400 dark:bg-blue-950/40 dark:text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                      }`}
-                    >
-                      <span
-                        className="h-4 w-4 shrink-0 rounded-full border border-black/10"
-                        style={{ backgroundColor: pal.hex }}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{pal.name.replace('Gymie ', '')}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Language & Locale Formatting (§26) */}
-            <div className="mt-4">
-              <label
-                htmlFor="acc-locale"
-                className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-              >
-                <Globe className="h-3.5 w-3.5" />
-                <span>Language &amp; Regional Formatting</span>
-              </label>
-              <select
-                id="acc-locale"
-                value={appPreferences.locale}
-                onChange={(e) => onUpdateAppPreferences({ locale: e.target.value as GymieLocale })}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                {LOCALE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label} — {opt.unitLabel}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Audio, Captions & Customisable Alerts (§09, §21, §24, §25) */}
-          <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-                <Volume2 className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
-                  Audio, Captions &amp; Customisable Alerts
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Each cue saves independently across audio, visual, haptic, and spoken feedback.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 space-y-2.5">
-              {toggleItems.map((item) => {
-                const enabled = appPreferences[item.key];
-                return (
-                  <div
-                    key={item.key}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        {item.label}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {item.detail}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={enabled}
-                      aria-label={item.label}
-                      onClick={() => onUpdateAppPreferences({ [item.key]: !enabled })}
-                      className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
-                        enabled ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
-                          enabled ? 'translate-x-7' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Speech Speed Selector (§21) */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
-              <div>
-                <p className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
-                  <Subtitles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  <span>Read-Aloud Speech Speed</span>
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Applies to optional exercise instructions and Journal articles.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {([0.85, 1.0, 1.25] as GymieSpeechRate[]).map((rate) => (
-                  <button
-                    key={rate}
-                    type="button"
-                    aria-pressed={appPreferences.speechRate === rate}
-                    onClick={() => onUpdateAppPreferences({ speechRate: rate })}
-                    className={`min-h-[38px] rounded-xl px-3 font-mono-num text-xs font-bold ${
-                      appPreferences.speechRate === rate
-                        ? 'bg-blue-600 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    {rate}×
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() =>
-                    speakTextAloud('Gymie read-aloud check. Steady breathing and controlled form.', {
-                      rate: appPreferences.speechRate,
-                      lang: appPreferences.locale,
-                    })
-                  }
-                  className="min-h-[38px] rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
-                >
-                  Test
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* People & Other Phones (Up to 6 People — §08, §15) */}
+          </details>
+          <details className="setting-row" >
+            <summary><Users size={19} aria-hidden/><span>People &amp; profiles</span><ChevronDown size={17} aria-hidden/></summary>
           <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -1099,131 +835,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
               </form>
             )}
           </div>
-        </section>
-
-        {/* RIGHT COLUMN */}
-        <aside className="space-y-6 lg:col-span-5">
-          {/* Notifications & Quiet Hours (§10) */}
-          <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                {appPreferences.notificationsEnabled ? (
-                  <Bell className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                ) : (
-                  <BellOff className="h-5 w-5 text-slate-400" />
-                )}
-                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
-                  Notifications &amp; Quiet Hours
-                </h2>
-              </div>
-              {currentlyQuiet && (
-                <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  Quiet Hours Active
-                </span>
-              )}
-            </div>
-
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Opt in for workout reminders, goal milestones, and challenge updates. You control timing, categories, and quiet hours.
-            </p>
-
-            <button type="button" className="min-h-11 font-bold text-blue-700 dark:text-blue-300" onClick={()=>document.getElementById('reminder-connect')?.scrollIntoView({block:'center'})}>Manage reminder delivery</button>
-            <div className="mt-4 space-y-2">
-              {(
-                [
-                  { key: 'notifyWorkoutReminders', label: 'Workout & rest-day reminders' },
-                  { key: 'notifyGoalUpdates', label: 'Goal & weekly report updates' },
-                  { key: 'notifyPartnerChallenges', label: 'Connected circle & challenge nudges' },
-                ] as const
-              ).map((cat) => (
-                <label
-                  key={cat.key}
-                  className="flex min-h-[42px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-200"
-                >
-                  <span>{cat.label}</span>
-                  <input
-                    type="checkbox"
-                    checked={appPreferences[cat.key]}
-                    onChange={(e) => onUpdateAppPreferences({ [cat.key]: e.target.checked })}
-                    className="h-4 w-4 accent-blue-600"
-                  />
-                </label>
-              ))}
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor="notif-time" className="block text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                  Reminder Time
-                </label>
-                <input
-                  id="notif-time"
-                  type="time"
-                  value={appPreferences.reminderTime}
-                  onChange={(e) => onUpdateAppPreferences({ reminderTime: e.target.value })}
-                  className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 font-mono-num text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="notif-freq" className="block text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                  Frequency
-                </label>
-                <select
-                  id="notif-freq"
-                  value={appPreferences.reminderFrequency}
-                  onChange={(e) =>
-                    onUpdateAppPreferences({
-                      reminderFrequency: e.target.value as AppPreferences['reminderFrequency'],
-                    })
-                  }
-                  className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                >
-                  <option value="training_days">Training days</option>
-                  <option value="daily">Daily</option>
-                  <option value="weekdays">Weekdays</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Quiet Hours */}
-            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
-                <span>Respect Quiet Hours</span>
-                <input
-                  type="checkbox"
-                  checked={appPreferences.quietHoursEnabled}
-                  onChange={(e) => onUpdateAppPreferences({ quietHoursEnabled: e.target.checked })}
-                  className="h-4 w-4 accent-blue-600"
-                />
-              </label>
-              {appPreferences.quietHoursEnabled && (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <div>
-                    <label htmlFor="quiet-start" className="block text-[10px] text-slate-500">From</label>
-                    <input
-                      id="quiet-start"
-                      type="time"
-                      value={appPreferences.quietHoursStart}
-                      onChange={(e) => onUpdateAppPreferences({ quietHoursStart: e.target.value })}
-                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="quiet-end" className="block text-[10px] text-slate-500">Until</label>
-                    <input
-                      id="quiet-end"
-                      type="time"
-                      value={appPreferences.quietHoursEnd}
-                      onChange={(e) => onUpdateAppPreferences({ quietHoursEnd: e.target.value })}
-                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Daily Steps, Wearables & Apple Watch Roadmap (§04) */}
+          </details>
+          <details className="setting-row" >
+            <summary><Footprints size={19} aria-hidden/><span>Steps &amp; wearables</span><ChevronDown size={17} aria-hidden/></summary>
           <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex items-center gap-2.5">
               <Footprints className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -1403,8 +1017,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
               </div>
             </div>
           </div>
-
-          {/* Cloud Sync, Authentication, Privacy & Data Controls (§01, §46) */}
+          </details>
+          <details className="setting-row" >
+            <summary><ShieldCheck size={19} aria-hidden/><span>Privacy &amp; data</span><ChevronDown size={17} aria-hidden/></summary>
           <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex items-center gap-2.5">
               <Cloud className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -1497,8 +1112,368 @@ export const AccountView: React.FC<AccountViewProps> = ({
               )}
             </div>
           </div>
+          </details>
+          </div>
+        </section>
+        <section>
+          <h2>Preferences</h2>
+          <div className="account-list">
+          <details className="setting-row" >
+            <summary><Palette size={19} aria-hidden/><span>Appearance, accessibility &amp; language</span><ChevronDown size={17} aria-hidden/></summary>
+          <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                <Palette className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
+                  Appearance, Accessibility &amp; Language
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Choose the text size, contrast, colours and region.
+                </p>
+              </div>
+            </div>
 
-          {/* Phone Install (PWA) */}
+            {/* Light/Dark + High Contrast */}
+            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-xs font-bold text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="h-4 w-4 text-amber-400" />
+                    <span>Switch to Light Mode</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-4 w-4 text-slate-700" />
+                    <span>Switch to Dark Mode</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={appPreferences.highContrast}
+                onClick={() => onUpdateAppPreferences({ highContrast: !appPreferences.highContrast })}
+                className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 text-xs font-bold transition-colors ${
+                  appPreferences.highContrast
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+                }`}
+              >
+                <Contrast className="h-4 w-4" />
+                <span>High-Contrast Mode: {appPreferences.highContrast ? 'On' : 'Off'}</span>
+              </button>
+            </div>
+
+            {/* Text Size Scaling (§22) */}
+            <div className="mt-4">
+              <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <Type className="h-3.5 w-3.5" />
+                <span>Text Size Scaling</span>
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {([100, 115, 130] as GymieTextScale[]).map((scale) => {
+                  const active = appPreferences.textScale === scale;
+                  return (
+                    <button
+                      key={scale}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdateAppPreferences({ textScale: scale })}
+                      className={`min-h-[44px] rounded-xl border text-xs font-extrabold transition-colors ${
+                        active
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      }`}
+                    >
+                      {scale === 100 ? 'Default (100%)' : scale === 115 ? 'Large (115%)' : 'Extra Large (130%)'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Configurable Brand Accent Palette (§38 / §44) */}
+            <div className="mt-4">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Brand Accent Palette
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {ACCENT_PALETTES.map((pal) => {
+                  const active = appPreferences.accentId === pal.id;
+                  return (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdateAppPreferences({ accentId: pal.id as GymieAccentId })}
+                      className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-left text-xs font-bold transition-colors ${
+                        active
+                          ? 'border-blue-600 bg-blue-50 text-slate-950 dark:border-blue-400 dark:bg-blue-950/40 dark:text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      }`}
+                    >
+                      <span
+                        className="h-4 w-4 shrink-0 rounded-full border border-black/10"
+                        style={{ backgroundColor: pal.hex }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{pal.name.replace('Gymie ', '')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Language & Locale Formatting (§26) */}
+            <div className="mt-4">
+              <label
+                htmlFor="acc-locale"
+                className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>Language &amp; Regional Formatting</span>
+              </label>
+              <select
+                id="acc-locale"
+                value={appPreferences.locale}
+                onChange={(e) => onUpdateAppPreferences({ locale: e.target.value as GymieLocale })}
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                {LOCALE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label} — {opt.unitLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          </details>
+          <details className="setting-row" >
+            <summary><Volume2 size={19} aria-hidden/><span>Audio, captions &amp; feedback</span><ChevronDown size={17} aria-hidden/></summary>
+          <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                <Volume2 className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
+                  Audio, Captions &amp; Customisable Alerts
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Each cue saves independently across audio, visual, haptic, and spoken feedback.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {toggleItems.map((item) => {
+                const enabled = appPreferences[item.key];
+                return (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                        {item.label}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {item.detail}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={enabled}
+                      aria-label={item.label}
+                      onClick={() => onUpdateAppPreferences({ [item.key]: !enabled })}
+                      className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
+                        enabled ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                          enabled ? 'translate-x-7' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Speech Speed Selector (§21) */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
+                  <Subtitles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Read-Aloud Speech Speed</span>
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Applies to optional exercise instructions and Journal articles.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {([0.85, 1.0, 1.25] as GymieSpeechRate[]).map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    aria-pressed={appPreferences.speechRate === rate}
+                    onClick={() => onUpdateAppPreferences({ speechRate: rate })}
+                    className={`min-h-[38px] rounded-xl px-3 font-mono-num text-xs font-bold ${
+                      appPreferences.speechRate === rate
+                        ? 'bg-blue-600 text-white'
+                        : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    {rate}×
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakTextAloud('Gymie read-aloud check. Steady breathing and controlled form.', {
+                      rate: appPreferences.speechRate,
+                      lang: appPreferences.locale,
+                    })
+                  }
+                  className="min-h-[38px] rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+                >
+                  Test
+                </button>
+              </div>
+            </div>
+          </div>
+          </details>
+          <details className="setting-row" >
+            <summary><Bell size={19} aria-hidden/><span>Notifications &amp; quiet hours</span><ChevronDown size={17} aria-hidden/></summary>
+          <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                {appPreferences.notificationsEnabled ? (
+                  <Bell className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                ) : (
+                  <BellOff className="h-5 w-5 text-slate-400" />
+                )}
+                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
+                  Notifications &amp; Quiet Hours
+                </h2>
+              </div>
+              {currentlyQuiet && (
+                <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  Quiet Hours Active
+                </span>
+              )}
+            </div>
+
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Opt in for workout reminders, goal milestones, and challenge updates. You control timing, categories, and quiet hours.
+            </p>
+
+            <button type="button" className="min-h-11 font-bold text-blue-700 dark:text-blue-300" onClick={()=>openAccountSection('reminder-connect')}>Manage reminder delivery</button>
+            <div className="mt-4 space-y-2">
+              {(
+                [
+                  { key: 'notifyWorkoutReminders', label: 'Workout & rest-day reminders' },
+                  { key: 'notifyGoalUpdates', label: 'Goal & weekly report updates' },
+                  { key: 'notifyPartnerChallenges', label: 'Connected circle & challenge nudges' },
+                ] as const
+              ).map((cat) => (
+                <label
+                  key={cat.key}
+                  className="flex min-h-[42px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-200"
+                >
+                  <span>{cat.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={appPreferences[cat.key]}
+                    onChange={(e) => onUpdateAppPreferences({ [cat.key]: e.target.checked })}
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <div>
+                <label htmlFor="notif-time" className="block text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                  Reminder Time
+                </label>
+                <input
+                  id="notif-time"
+                  type="time"
+                  value={appPreferences.reminderTime}
+                  onChange={(e) => onUpdateAppPreferences({ reminderTime: e.target.value })}
+                  className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 font-mono-num text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="notif-freq" className="block text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                  Frequency
+                </label>
+                <select
+                  id="notif-freq"
+                  value={appPreferences.reminderFrequency}
+                  onChange={(e) =>
+                    onUpdateAppPreferences({
+                      reminderFrequency: e.target.value as AppPreferences['reminderFrequency'],
+                    })
+                  }
+                  className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="training_days">Training days</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekdays">Weekdays</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Quiet Hours */}
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                <span>Respect Quiet Hours</span>
+                <input
+                  type="checkbox"
+                  checked={appPreferences.quietHoursEnabled}
+                  onChange={(e) => onUpdateAppPreferences({ quietHoursEnabled: e.target.checked })}
+                  className="h-4 w-4 accent-blue-600"
+                />
+              </label>
+              {appPreferences.quietHoursEnabled && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="quiet-start" className="block text-[10px] text-slate-500">From</label>
+                    <input
+                      id="quiet-start"
+                      type="time"
+                      value={appPreferences.quietHoursStart}
+                      onChange={(e) => onUpdateAppPreferences({ quietHoursStart: e.target.value })}
+                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="quiet-end" className="block text-[10px] text-slate-500">Until</label>
+                    <input
+                      id="quiet-end"
+                      type="time"
+                      value={appPreferences.quietHoursEnd}
+                      onChange={(e) => onUpdateAppPreferences({ quietHoursEnd: e.target.value })}
+                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-slate-200 bg-white px-2 font-mono-num text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+          </details>
+          <details className="setting-row" >
+            <summary><Download size={19} aria-hidden/><span>Install Gymie</span><ChevronDown size={17} aria-hidden/></summary>
           <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
             <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
               Install Gymie on Your Phone
@@ -1511,7 +1486,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <span>Add to Home Screen on iPhone or Android for full-screen gym and outdoor use.</span>
             </p>
           </div>
-        </aside>
+          </details>
+          </div>
+        </section>
       </div>
     </div>
   );

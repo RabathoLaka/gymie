@@ -15,7 +15,8 @@ import {
   Plus,
   RotateCcw,
   ScanLine,
-  Sparkles,
+  Search,
+  ChevronDown,
   Star,
   Trash2,
   Utensils,
@@ -57,7 +58,6 @@ import { MealCalculatorSheet } from './MealCalculatorSheet';
 import { MealDetailSheet } from './MealDetailSheet';
 import {
   AnimatedNumber,
-  CollapsibleSection,
   SpringProgressBar,
 } from './MotionPrimitives';
 
@@ -171,7 +171,8 @@ export const FuelView: React.FC<FuelViewProps> = ({
   };
 
   // Quick manual meal log (always works offline)
-  const [showManual, setShowManual] = useState(false);
+  const [foodTool, setFoodTool] = useState<'Search' | 'Barcode' | 'Photo' | 'Manual' | null>(null);
+  const [ideaDay, setIdeaDay] = useState(() => (new Date().getDay() + 6) % 7);
   const [manualName, setManualName] = useState('');
   const [manualKcal, setManualKcal] = useState('');
   const [manualProtein, setManualProtein] = useState('');
@@ -263,7 +264,7 @@ export const FuelView: React.FC<FuelViewProps> = ({
     }
     onLogMeal(row);
     setManualName('');setManualCarbs('');setManualProtein('');setManualKcal('');setManualFats('');setManualFibre('');
-    setShowManual(false);
+    setFoodTool(null);
   };
 
   const lookupBarcode = async (override?:string) => {
@@ -339,56 +340,114 @@ export const FuelView: React.FC<FuelViewProps> = ({
   const pct = (val: number, target: number) =>
     Math.min(100, Math.round((val / Math.max(1, target)) * 100));
 
+  const caloriePercent = pct(totals.calories, profile.targetCalories);
+  const today = new Date(todayDate + 'T12:00:00');
+  const drinks = [
+    { label: 'Water', icon: Droplets, amount: waterMl, step: '250 ml', value: `${waterMl} / ${waterTargetMl} ml`,
+      adjust: (by: number) => onUpdateHydration?.({ waterDeltaMl: by * 250 }) },
+    { label: 'Coffee', icon: Coffee, amount: coffeeCups, step: '1 cup', value: `${coffeeCups} ${coffeeCups === 1 ? 'cup' : 'cups'}`,
+      adjust: (by: number) => onUpdateHydration?.({ coffeeDeltaCups: by }) },
+  ];
+
   return (
-    <div className="space-y-6 sm:space-y-8">
-      {/* Top Daily Calorie & Nutrition Summary */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-stretch">
-        <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-5 sm:p-7 dark:border-slate-800 dark:bg-[#111827] md:col-span-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <p className="text-xs font-bold text-blue-600 dark:text-blue-400">
-                Food &amp; Nutrition · {profile.name} · {profile.goal}
-              </p>
-              <h1 className="mt-1 font-display text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-                Today’s Food &amp; Calories
-              </h1>
-            </div>
-            <p className="font-mono-num text-2xl font-black text-slate-900 dark:text-white">
-              <AnimatedNumber value={totals.calories} />{' '}
-              <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-                / {profile.targetCalories} kcal
-              </span>
-            </p>
-          </div>
+    <div className="mx-auto max-w-4xl space-y-5 text-slate-950 dark:text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold tracking-tight">Food</h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{profile.name} · {profile.goal}</p>
+        </div>
+        <time dateTime={todayDate} className="text-sm font-bold text-blue-700 dark:text-blue-300">
+          {today.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
+        </time>
+      </div>
+      {!canWriteProfile && (
+        <div
+          role="status"
+          className="rounded-2xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          Viewing <strong>{profile.name}</strong>’s food log in read-only mode. Switch to your own profile on Progress to add or remove items.
+        </div>
+      )}
 
-          <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            {nutritionNote.foodFocus}
-          </p>
 
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { label: 'Protein', val: totals.protein, target: profile.targetProtein, bar: 'bg-blue-600' },
-              { label: 'Carbs', val: totals.carbs, target: profile.targetCarbs, bar: 'bg-violet-500' },
-              { label: 'Fat', val: totals.fats, target: profile.targetFats, bar: 'bg-sky-500' },
-              { label: 'Fibre', val: todayFibre, target: targetFibre, bar: 'bg-emerald-500' },
-            ].map((m) => (
-              <div key={m.label} className="space-y-2">
-                <div className="flex items-baseline justify-between text-xs">
-                  <span className="font-bold text-slate-700 dark:text-slate-200">{m.label}</span>
-                  <span className="font-mono-num text-slate-500 dark:text-slate-400">
-                    <AnimatedNumber value={m.val} suffix="g" /> / {m.target}g
-                  </span>
+      <section aria-label="Today’s nutrition" className="rounded-3xl bg-white px-4 pt-5 sm:px-6 dark:bg-slate-900">
+        <div className="grid items-center gap-5 md:grid-cols-[1.5fr_1fr]">
+          <div className="grid grid-cols-[38%_1fr] items-center gap-4 sm:gap-6">
+            <div className="text-center">
+              <div className="relative mx-auto grid aspect-square w-full max-w-44 place-items-center">
+                <svg className="absolute inset-0 -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+                  <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" strokeWidth="9" className="text-blue-50 dark:text-slate-800" />
+                  <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" strokeWidth="9"
+                    pathLength="100" strokeDasharray={`${caloriePercent} 100`} strokeLinecap={caloriePercent ? 'round' : 'butt'}
+                    className="text-blue-600 motion-safe:transition-all dark:text-blue-400" />
+                </svg>
+                <div>
+                  <p className="font-display text-xl font-extrabold tabular-nums sm:text-3xl">
+                    <AnimatedNumber value={totals.calories} />
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">kcal eaten</p>
                 </div>
-                <SpringProgressBar percent={pct(m.val, m.target)} barClassName={m.bar} />
+              </div>
+              <p className="mt-2 text-xs font-semibold">Goal {profile.targetCalories} kcal</p>
+            </div>
+            <div className="space-y-3">
+              {[
+                { label: 'Protein', val: totals.protein, target: profile.targetProtein, bar: 'bg-blue-600' },
+                { label: 'Carbs', val: totals.carbs, target: profile.targetCarbs, bar: 'bg-violet-500' },
+                { label: 'Fat', val: totals.fats, target: profile.targetFats, bar: 'bg-sky-500' },
+                { label: 'Fibre', val: todayFibre, target: targetFibre, bar: 'bg-indigo-500' },
+              ].map(({ label, val, target, bar }) => (
+                <div key={label} className="space-y-1">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-1 text-xs">
+                    <span className="font-bold">{label}</span>
+                    <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                      <AnimatedNumber value={val} /> / {target} g
+                    </span>
+                  </div>
+                  <SpringProgressBar percent={pct(val, target)} barClassName={bar} />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="divide-y divide-slate-100 border-t border-slate-100 md:border-t-0 md:border-l md:pl-5 dark:divide-slate-800 dark:border-slate-800">
+            {drinks.map(({ label, icon: Icon, amount, value, step, adjust }) => (
+              <div key={label} className="flex items-center gap-2 py-2.5">
+                <Icon aria-hidden="true" className={label === 'Water' ? 'size-5 text-blue-600 dark:text-blue-300' : 'size-5 text-violet-600 dark:text-violet-300'} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold">{label}</p>
+                  <p className="text-xs tabular-nums text-slate-600 dark:text-slate-300">{value}</p>
+                  {label === 'Water' && <div className="mt-1 max-w-28"><SpringProgressBar percent={pct(waterMl, waterTargetMl)} barClassName="bg-blue-600" /></div>}
+                </div>
+                <div className="flex items-center rounded-2xl bg-slate-50 dark:bg-slate-800">
+                  <button type="button" disabled={!canWriteProfile || amount <= 0} onClick={() => adjust(-1)}
+                    aria-label={`Remove ${step} of ${label.toLowerCase()}`} className="grid size-11 place-items-center rounded-xl disabled:opacity-40">
+                    <Minus className="size-4" />
+                  </button>
+                  <span className="text-xs font-semibold">{step}</span>
+                  <button type="button" disabled={!canWriteProfile} onClick={() => adjust(1)}
+                    aria-label={`Add ${step} of ${label.toLowerCase()}`} className="grid size-11 place-items-center rounded-xl text-blue-700 disabled:opacity-40 dark:text-blue-300">
+                    <Plus className="size-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
-
-          {todayMeals.some(m=>m.fibre==null) && <p className="mt-2 text-xs">Fibre total excludes foods without a fibre value.</p>}
-          {/* Unified Daily Energy Overview: Consumed vs Active Burned vs Target (§05) */}
-          <div className="mt-5 grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900/60">
+        </div>
+        {todayMeals.some(m => m.fibre == null) && <p className="mb-2 text-xs">Fibre total excludes foods without a fibre value.</p>}
+        {coffeeCups >= 4 && <p className="mb-2 text-xs">Higher caffeine day. Consider water or herbal tea later to protect sleep.</p>}
+        <details className="group border-t border-slate-100 dark:border-slate-800">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
+            <span>Daily energy</span>
+            <span className="ml-auto text-blue-700 dark:text-blue-300">
+              {Math.abs(dailyEnergy.remainingKcal)} kcal {dailyEnergy.remainingKcal < 0 ? 'over goal' : 'left'}
+            </span>
+            <ChevronDown className="size-4 group-open:rotate-180" />
+          </summary>
+          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{nutritionNote.foodFocus}</p>
+          {coffeeCups < 4 && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">Pair morning coffee with water to stay hydrated for training.</p>}
+          <div className="grid grid-cols-2 gap-3 py-4 sm:grid-cols-4">
             <div>
-              <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Consumed
               </p>
               <p className="mt-0.5 font-mono-num text-sm font-extrabold text-slate-900 dark:text-white">
@@ -396,7 +455,7 @@ export const FuelView: React.FC<FuelViewProps> = ({
               </p>
             </div>
             <div>
-              <p className="flex items-center gap-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+              <p className="flex items-center gap-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <Flame className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                 <span>{dailyEnergy.hasWearableOverride?'Active (device)':'Active (est.)'}</span>
               </p>
@@ -407,7 +466,7 @@ export const FuelView: React.FC<FuelViewProps> = ({
               </p>
             </div>
             <div>
-              <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Resting BMR (est.)
               </p>
               <p className="mt-0.5 font-mono-num text-sm font-extrabold text-slate-700 dark:text-slate-200">
@@ -417,150 +476,48 @@ export const FuelView: React.FC<FuelViewProps> = ({
               </p>
             </div>
             <div>
-              <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Remaining
               </p>
               <p className="mt-0.5 font-mono-num text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
                 {dailyEnergy.remainingKcal} kcal
               </p>
             </div>
-            <p className="col-span-2 text-[11px] text-slate-500 sm:col-span-4 dark:text-slate-400">
+            <p className="col-span-2 text-xs text-slate-500 sm:col-span-4 dark:text-slate-400">
               <strong className="block text-sm mb-1">Total expenditure (est.) {dailyEnergy.estimatedTotalExpenditureKcal == null ? 'unavailable' : dailyEnergy.estimatedTotalExpenditureKcal+' kcal'}</strong>
               {dailyEnergy.estimatedRestingKcal !== null
                 ? `Active burn reflects ${dailyEnergy.deduplicatedSessionsCount} deduplicated session(s) today. Resting BMR is an estimate from your profile measurements.`
                 : 'Add your age, height, and body weight in Account to estimate resting daily expenditure alongside active exercise burn.'}
             </p>
           </div>
-        </div>
-
-        {/* Hydration (Water) & Coffee Card (§48) */}
-        <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827] md:col-span-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Droplets className="h-4 w-4 text-sky-500" />
-                <h2 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                  Daily Water
-                </h2>
-              </div>
-              <span className="font-mono-num text-xs font-bold text-sky-600 dark:text-sky-400">
-                {waterMl} / {waterTargetMl} ml
-              </span>
-            </div>
-            <SpringProgressBar percent={pct(waterMl, waterTargetMl)} barClassName="bg-sky-500" />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={!canWriteProfile || waterMl <= 0}
-                onClick={() => onUpdateHydration?.({ waterDeltaMl: -250 })}
-                aria-label="Remove 250 ml of water"
-                className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Minus className="h-3.5 w-3.5" />
-                <span>250 ml</span>
-              </button>
-              <button
-                type="button"
-                disabled={!canWriteProfile}
-                onClick={() => onUpdateHydration?.({ waterDeltaMl: 250 })}
-                aria-label="Add 250 ml glass of water"
-                className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl bg-sky-600 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-40"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>250 ml</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="border-t border-slate-100 pt-3.5 space-y-2.5 dark:border-slate-800">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Coffee className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                <h2 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                  Coffee &amp; Caffeine
-                </h2>
-              </div>
-              <span className="font-mono-num text-xs font-bold text-slate-700 dark:text-slate-200">
-                {coffeeCups} {coffeeCups === 1 ? 'cup' : 'cups'}
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={!canWriteProfile || coffeeCups <= 0}
-                onClick={() => onUpdateHydration?.({ coffeeDeltaCups: -1 })}
-                aria-label="Remove one cup of coffee"
-                className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Minus className="h-3.5 w-3.5" />
-                <span>1 cup</span>
-              </button>
-              <button
-                type="button"
-                disabled={!canWriteProfile}
-                onClick={() => onUpdateHydration?.({ coffeeDeltaCups: 1 })}
-                aria-label="Add one cup of coffee"
-                className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-amber-200 bg-amber-50 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>1 cup</span>
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {coffeeCups >= 4
-                ? 'Higher caffeine day — consider switching to water or herbal tea later to protect sleep.'
-                : 'Pair morning coffee with water to stay hydrated for training.'}
-            </p>
-          </div>
-        </div>
+        </details>
       </section>
 
-      {!canWriteProfile && (
-        <div
-          role="status"
-          className="rounded-2xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-        >
-          Viewing <strong>{profile.name}</strong>’s food log in read-only mode. Switch to your own profile on Progress to add or remove items.
+      <section aria-label="Add food" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-extrabold">Add food</h2>
+          <button type="button" disabled={!canWriteProfile}
+            onClick={() => { setEditingMeal(null); setShowCalculator(true); }}
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-blue-700 disabled:opacity-50 dark:text-blue-300">
+            <Calculator className="size-4" /> Ingredient calculator
+          </button>
         </div>
-      )}
-
-      {/* Main Split: 2-column layout on tablet/desktop */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-        <section className="min-w-0 space-y-4 md:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-              Quick-Add Food &amp; Smoothies
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={!canWriteProfile}
-                onClick={() => {
-                  setEditingMeal(null);
-                  setShowCalculator(true);
-                }}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
-              >
-                <Calculator className="h-4 w-4" />
-                <span>Ingredient Calculator</span>
-              </button>
-              <button
-                type="button"
-                disabled={!canWriteProfile}
-                onClick={() => setShowManual((v) => !v)}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              >
-                <Utensils className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <span>{showManual ? 'Close Manual' : 'Manual'}</span>
-              </button>
-            </div>
-          </div>
-
-          <label className="block text-sm font-semibold">Search food and smoothies
-            <input className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 dark:bg-slate-900 dark:border-slate-600" type="search" value={query} placeholder="Name or brand" onChange={e=>setQuery(e.target.value)} />
-          </label>
-          {!filteredCatalog.length&&<p role="status">No match. Try another category or enter the label manually.</p>}
-          <CollapsibleSection open={showManual}>
+        <div className="grid grid-cols-4 gap-2 sm:gap-3">
+          {([
+            { label: 'Search', icon: Search }, { label: 'Barcode', icon: Barcode },
+            { label: 'Photo', icon: Camera }, { label: 'Manual', icon: Utensils },
+          ] as const).map(({ label, icon: Icon }) => (
+            <button key={label} type="button" aria-expanded={foodTool === label}
+              disabled={label === 'Manual' && !canWriteProfile}
+              onClick={() => setFoodTool(foodTool === label ? null : label)}
+              className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl text-xs font-bold transition-colors disabled:opacity-50 sm:flex-row sm:text-sm ${foodTool === label
+                ? 'bg-blue-600 text-white'
+                : 'bg-blue-50 text-blue-800 hover:bg-blue-100 dark:bg-slate-800 dark:text-blue-200 dark:hover:bg-slate-700'}`}>
+              <Icon className="size-5" />{label}
+            </button>
+          ))}
+        </div>
+        {foodTool === 'Manual' && (
             <form
               onSubmit={handleManualSubmit}
               className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/40 p-4 dark:border-blue-900/60 dark:bg-blue-950/20"
@@ -616,257 +573,115 @@ export const FuelView: React.FC<FuelViewProps> = ({
               </motion.button>
               <button type="submit" value="calculate" className="min-h-11 font-semibold underline">Adjust ingredients or plan</button>
             </form>
-          </CollapsibleSection>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              role="tablist"
-              aria-label="Food categories"
-              className="flex gap-1.5 overflow-x-auto no-scrollbar rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-900"
-            >
-              {(['All', 'Everyday Meals', 'Cafe Smoothies', 'Goal Smoothies', 'Quick Snacks'] as const).map((cat) => {
-                const isActive = category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setCategory(cat)}
-                    className={`relative min-h-[44px] rounded-xl px-3.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      isActive
-                        ? 'text-slate-900 dark:text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="fuel-category-pill"
-                        transition={CARD_BOUNDS_SPRING}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-xl bg-white shadow-sm dark:bg-slate-800"
-                      />
-                    )}
-                    <span className="relative z-10">{cat}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Portion Multiplier Bar with Shared-Element Pill */}
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-2.5 py-1 dark:border-slate-800 dark:bg-[#111827] shrink-0">
-              <span className="pl-1 text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400">
-                Portion
-              </span>
-              <div className="flex items-center gap-1" role="group" aria-label="Portion size">
-                {PORTION_MULTIPLIERS.map((p) => {
-                  const isActive = portionMult === p.value;
+        )}
+        {foodTool === 'Search' && (
+          <div className="space-y-3 rounded-3xl bg-white p-4 dark:bg-slate-900">
+            <label className="block text-sm font-semibold">Search food and smoothies
+              <input className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 dark:bg-slate-900 dark:border-slate-600" type="search" value={query} placeholder="Name or brand" onChange={e=>setQuery(e.target.value)} />
+            </label>
+            {!filteredCatalog.length&&<p role="status">No match. Try another category or enter the label manually.</p>}
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div
+                role="group"
+                aria-label="Food categories"
+                className="flex gap-1.5 overflow-x-auto no-scrollbar rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-900"
+              >
+                {(['All', 'Everyday Meals', 'Cafe Smoothies', 'Goal Smoothies', 'Quick Snacks'] as const).map((cat) => {
+                  const isActive = category === cat;
                   return (
                     <button
-                      key={p.label}
+                      key={cat}
                       type="button"
                       aria-pressed={isActive}
-                      onClick={() => setPortionMult(p.value)}
-                      className={`relative min-h-[40px] min-w-[40px] rounded-xl px-2 font-mono-num text-xs font-bold transition-colors ${
+                      onClick={() => setCategory(cat)}
+                      className={`relative min-h-[44px] rounded-xl px-3.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         isActive
-                          ? 'text-white'
-                          : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                          ? 'text-slate-900 dark:text-white'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                       }`}
                     >
                       {isActive && (
                         <motion.span
-                          layoutId="fuel-portion-pill"
+                          layoutId="fuel-category-pill"
                           transition={CARD_BOUNDS_SPRING}
                           aria-hidden="true"
-                          className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm"
+                          className="absolute inset-0 rounded-xl bg-white shadow-sm dark:bg-slate-800"
                         />
                       )}
-                      <span className="relative z-10">{p.label}</span>
+                      <span className="relative z-10">{cat}</span>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
 
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Tap any meal card to view ingredients, servings &amp; micronutrients — or tap <strong className="text-blue-600 dark:text-blue-400">+</strong> to quick-log straight away.
-          </p>
-
-          <motion.div
-            key={category}
-            variants={STAGGER_CONTAINER_VARIANTS}
-            initial="hidden"
-            animate="visible"
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
-          >
-            {filteredCatalog.map((item) => {
-              const scaled = scaleMealMacros(item, portionMult);
-              const isFav = favouriteMealIds.includes(item.id);
-              return (
-                <motion.div
-                  key={item.id}
-                  variants={STAGGER_ITEM_VARIANTS}
-                  whileHover={{ y: -3 }}
-                  whileTap={{ scale: 0.978 }}
-                  transition={TACTILE_SPRING}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() =>
-                    setSelectedDetail(
-                      getMealDetailForItem(
-                        item,
-                        profile,
-                        regionHint,
-                        BRAND_ASSETS.smoothiesKitchen,
-                      ),
-                    )
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedDetail(
-                        getMealDetailForItem(
-                          item,
-                          profile,
-                          regionHint,
-                          BRAND_ASSETS.smoothiesKitchen,
-                        ),
-                      );
-                    }
-                  }}
-                  className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-blue-400 hover:shadow-[0_10px_24px_rgba(37,99,235,0.08)] dark:border-slate-800 dark:bg-[#111827] dark:hover:border-blue-500"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="truncate">
-                        {item.brand} · {item.serving}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {isFav && <Star className="h-3.5 w-3.5 fill-blue-500 text-blue-500" />}
-                        {item.focusNote && (
-                          <span className="font-bold text-blue-600 dark:text-blue-400">
-                            {item.focusNote}
-                          </span>
+              {/* Portion Multiplier Bar with Shared-Element Pill */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-1 py-1 dark:border-slate-800 dark:bg-slate-900 shrink-0">
+                <span className="pl-1 text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400">
+                  Portion
+                </span>
+                <div className="flex items-center gap-1" role="group" aria-label="Portion size">
+                  {PORTION_MULTIPLIERS.map((p) => {
+                    const isActive = portionMult === p.value;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setPortionMult(p.value)}
+                        className={`relative min-h-11 min-w-11 rounded-xl px-2 font-mono-num text-xs font-bold transition-colors ${
+                          isActive
+                            ? 'text-white'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="fuel-portion-pill"
+                            transition={CARD_BOUNDS_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm"
+                          />
                         )}
-                      </div>
-                    </div>
-                    <p className="mt-1.5 text-sm font-extrabold text-slate-900 dark:text-white">
-                      {item.name}
-                    </p>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                    <span className="font-mono-num text-xs text-slate-600 dark:text-slate-300">
-                      <strong className="text-slate-900 dark:text-white">
-                        <AnimatedNumber value={scaled.calories} suffix=" kcal" />
-                      </strong>{' '}
-                      · P {scaled.protein}g · C {scaled.carbs}g · F {scaled.fats}g
-                    </span>
-                    <motion.button
-                      type="button"
-                      disabled={!canWriteProfile}
-                      whileHover={{ scale: 1.08 }}
-                      whileTap={{ scale: 0.88 }}
-                      transition={TACTILE_SPRING}
-                      aria-label={`Quick add ${item.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        quickAddCatalogItem(item);
-                      }}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </motion.button>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </motion.div>
-        </section>
-
-        <aside className="space-y-6 md:col-span-5">
-          {/* Eaten Today */}
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                Eaten Today ({todayMeals.length})
-              </h2>
-              <span className="font-mono-num text-xs font-semibold text-blue-600 dark:text-blue-400">
-                <AnimatedNumber value={totals.calories} suffix=" kcal" />
-              </span>
-            </div>
-
-            {todayMeals.length === 0 ? (
-              <div className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
-                Nothing logged yet today for {profile.name}. Tap any meal or smoothie on the left, scan a barcode, or add a meal manually.
+                        <span className="relative z-10">{p.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            ) : (
-              <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
-                <AnimatePresence initial={false}>
-                  {todayMeals.map((meal) => (
-                    <motion.li
-                      key={meal.id}
-                      layout
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, x: -24, height: 0 }}
-                      transition={TACTILE_SPRING}
-                      className="flex items-center justify-between gap-3 py-3 overflow-hidden"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{meal.name}</p>
-                          {meal.goalFitLabel && (
-                            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
-                              {meal.goalFitLabel}
-                            </span>
-                          )}
-                        </div>
-                        <p className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
-                          {meal.calories} kcal · P {meal.protein}g · C {meal.carbs}g · F {meal.fats}g
-                          {typeof meal.fibre === 'number' ? ` · Fibre ${meal.fibre}g` : ''}
-                        </p>
-                        {meal.loggedAtIso && (
-                          <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
-                            {formatShortTimestamp(meal.loggedAtIso)}
-                          </p>
-                        )}
-                      </div>
-                      {canWriteProfile && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.88 }}
-                            transition={TACTILE_SPRING}
-                            onClick={() => {
-                              setEditingMeal(meal);
-                              setShowCalculator(true);
-                            }}
-                            aria-label={`Edit and recalculate ${meal.name}`}
-                            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/40"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </motion.button>
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.88 }}
-                            transition={TACTILE_SPRING}
-                            onClick={() => {if(confirm('Remove '+meal.name+' from the log?'))onRemoveMeal(meal.id)}}
-                            aria-label={`Remove ${meal.name}`}
-                            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </motion.button>
-                        </div>
-                      )}
-                    </motion.li>
-                  ))}
-                </AnimatePresence>
-              </ul>
-            )}
-          </div>
+            </div>
 
-          {/* Barcode Lookup + Live Camera Scanner (§17) */}
+            <motion.div key={category} variants={STAGGER_CONTAINER_VARIANTS} initial="hidden" animate="visible"
+              className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredCatalog.map((item) => {
+                const scaled = scaleMealMacros(item, portionMult);
+                return (
+                  <motion.div key={item.id} variants={STAGGER_ITEM_VARIANTS} className="flex items-center gap-3 py-2">
+                    <button type="button" className="min-w-0 flex-1 rounded-xl py-1 text-left hover:text-blue-600"
+                      onClick={() => setSelectedDetail(getMealDetailForItem(item, profile, regionHint, BRAND_ASSETS.smoothiesKitchen))}>
+                      <span className="block text-sm font-bold">
+                        {favouriteMealIds.includes(item.id) && <Star aria-label="Favourite" className="mr-1 inline size-4 fill-blue-500 text-blue-500" />}
+                        {item.name}
+                      </span>
+                      <span className="block text-xs text-slate-600 dark:text-slate-300">
+                        {item.brand} · {item.serving} {item.focusNote && <span className="text-blue-700 dark:text-blue-300"> · {item.focusNote}</span>}
+                      </span>
+                      <span className="mt-1 block text-xs tabular-nums">
+                        <strong>{scaled.calories} kcal</strong> · P {scaled.protein}g · C {scaled.carbs}g · F {scaled.fats}g
+                      </span>
+                    </button>
+                    <motion.button type="button" disabled={!canWriteProfile} whileTap={{ scale: 0.92 }}
+                      transition={TACTILE_SPRING} aria-label={`Quick add ${item.name}`} onClick={() => quickAddCatalogItem(item)}
+                      className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
+                      <Plus className="size-5" />
+                    </motion.button>
+                  </motion.div>
+                );
+              })}
+            </motion.div>
+          </div>
+        )}
+
+        {foodTool === 'Barcode' && (
           <div className="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -885,7 +700,7 @@ export const FuelView: React.FC<FuelViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowLiveScanner(true)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700"
                 >
                   <ScanLine className="h-3.5 w-3.5" />
                   <span>Scan</span>
@@ -1029,8 +844,8 @@ export const FuelView: React.FC<FuelViewProps> = ({
               );
             })()}
           </div>
-
-          {/* Snap Meal Photo — Itemised Plate Breakdown */}
+        )}
+        {foodTool === 'Photo' && (
           <div className="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1046,7 +861,7 @@ export const FuelView: React.FC<FuelViewProps> = ({
                 : 'Sign in to analyse photos or use Manual entry offline.'}
             </p>
 
-            <label className="mt-3 flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+            <label className="mt-3 flex min-h-[48px] cursor-pointer focus-within:ring-2 focus-within:ring-blue-600 items-center justify-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
               <Camera className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               <span>{snapLoading ? 'Estimating Plate…' : 'Choose or Take Meal Photo'}</span>
               <input
@@ -1280,14 +1095,95 @@ export const FuelView: React.FC<FuelViewProps> = ({
               })()}
             </AnimatePresence>
           </div>
-        </aside>
+        )}
+      </section>
+
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            Today’s meals ({todayMeals.length})
+          </h2>
+          <span className="font-mono-num text-xs font-semibold text-blue-600 dark:text-blue-400">
+            <AnimatedNumber value={totals.calories} suffix=" kcal" />
+          </span>
+        </div>
+
+        {todayMeals.length === 0 ? (
+          <div className="mt-4 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+            No meals logged today for {profile.name}.
+          </div>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+            <AnimatePresence initial={false}>
+              {todayMeals.map((meal) => (
+                <motion.li
+                  key={meal.id}
+                  layout
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: -24, height: 0 }}
+                  transition={TACTILE_SPRING}
+                  className="flex items-center justify-between gap-3 py-3 overflow-hidden"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{meal.name}</p>
+                      {meal.goalFitLabel && (
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                          {meal.goalFitLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
+                      {meal.calories} kcal · P {meal.protein}g · C {meal.carbs}g · F {meal.fats}g
+                      {typeof meal.fibre === 'number' ? ` · Fibre ${meal.fibre}g` : ''}
+                    </p>
+                    {meal.loggedAtIso && (
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                        {formatShortTimestamp(meal.loggedAtIso)}
+                      </p>
+                    )}
+                  </div>
+                  {canWriteProfile && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.88 }}
+                        transition={TACTILE_SPRING}
+                        onClick={() => {
+                          setEditingMeal(meal);
+                          setShowCalculator(true);
+                        }}
+                        aria-label={`Edit and recalculate ${meal.name}`}
+                        className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/40"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.88 }}
+                        transition={TACTILE_SPRING}
+                        onClick={() => {if(confirm('Remove '+meal.name+' from the log?'))onRemoveMeal(meal.id)}}
+                        aria-label={`Remove ${meal.name}`}
+                        className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </motion.button>
+                    </div>
+                  )}
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </ul>
+        )}
       </div>
 
-      <section className="space-y-3 rounded-3xl border border-slate-200 p-5 dark:border-slate-700">
-        <h2 className="font-bold text-xl">Meal plan and history</h2>
-        <p className="text-sm">Plan meals in the ingredient calculator. Only logged meals count towards intake.</p>
-        {[plans,profileMeals].map((items,i)=><details key={i} open={i===0||undefined}>
-          <summary className="cursor-pointer py-3 font-semibold">{i?'Logged meals':'Meal plan'} ({items.length})</summary>
+      <section className="divide-y divide-slate-100 rounded-3xl bg-white px-5 dark:divide-slate-800 dark:bg-slate-900">
+        <h2 className="sr-only">Meal plan and history</h2>
+        {[plans,profileMeals].map((items,i)=><details key={i}>
+          <summary className="cursor-pointer py-4 font-semibold">{i?'Meal history':'Meal plan'} ({items.length})</summary>
+          {!i && <p className="pb-3 text-sm">Plan meals in the ingredient calculator. Only logged meals count towards intake.</p>}
+          {i === 1 && !items.length && <p className="pb-3 text-sm">No meals logged yet.</p>}
           {[...new Set(items.map(m=>m.loggedDate))].sort((a,b)=>i?b.localeCompare(a):a.localeCompare(b)).map(date=>{
             const day=items.filter(m=>m.loggedDate===date);
             const t=sumMealMacros(day);
@@ -1312,22 +1208,25 @@ export const FuelView: React.FC<FuelViewProps> = ({
         </div>
       </section>
 
-      {/* Weekly Meal Ideas Strip */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-        <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-          7-Day Meal Ideas
-        </h2>
-        <div className="mt-4 flex gap-3 overflow-x-auto pb-1 no-scrollbar md:grid md:grid-cols-2 lg:grid-cols-7 md:overflow-visible">
-          {WEEKLY_MEAL_IDEAS.map((row) => (
-            <div
-              key={row.day}
-              className="min-w-[180px] shrink-0 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60 md:min-w-0"
-            >
-              <p className="text-xs font-extrabold text-blue-600 dark:text-blue-400">{row.day}</p>
-              <p className="mt-1 text-xs font-bold text-slate-900 dark:text-white">{row.focus}</p>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">{row.anchor}</p>
-            </div>
-          ))}
+      <section aria-label="Weekly meal ideas" className="space-y-3">
+        <h2 className="text-lg font-extrabold">Meal ideas</h2>
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+          {WEEKLY_MEAL_IDEAS.map(({ day }, index) => {
+            const date = new Date(today);
+            date.setDate(today.getDate() - (today.getDay() + 6) % 7 + index);
+            return (
+              <button key={day} type="button" aria-pressed={ideaDay === index} onClick={() => setIdeaDay(index)}
+                aria-label={date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+                className={`rounded-xl py-2 text-xs font-semibold ${ideaDay === index
+                  ? 'bg-blue-600 text-white' : 'bg-white hover:bg-blue-50 dark:bg-slate-900 dark:hover:bg-slate-800'}`}>
+                <span className="block text-base font-extrabold">{date.getDate()}</span>{day}
+              </button>
+            );
+          })}
+        </div>
+        <div aria-live="polite" className="rounded-2xl bg-violet-50 p-4 text-sm text-slate-800 dark:bg-violet-950/30 dark:text-slate-200">
+          <h3 className="mb-1 font-bold text-violet-800 dark:text-violet-200">{WEEKLY_MEAL_IDEAS[ideaDay].focus}</h3>
+          <p>{WEEKLY_MEAL_IDEAS[ideaDay].anchor}</p>
         </div>
       </section>
 

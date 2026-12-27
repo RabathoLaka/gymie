@@ -1,0 +1,1 @@
+import{Nr as e}from"./gymie-DCD9lYsg.js";var t=e(`minus`,[[`path`,{d:`M5 12h14`,key:`1ays0h`}]]);export{t};

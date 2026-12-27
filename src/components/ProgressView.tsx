@@ -80,7 +80,7 @@ import { formatShortTimestamp, getLocalIsoDate, type ExercisePerformanceRecord }
 import type { CoachingMemoryItem } from '../utils/coachingTeam';
 import { GoalsAndChallengesPanel } from './GoalsAndChallengesPanel';
 import { PWAInstallButton } from './PWAInstallButton';
-import { UnifiedHealthReportPanel } from './UnifiedHealthReportPanel';
+import { ReportSection, UnifiedHealthReportPanel } from './UnifiedHealthReportPanel';
 
 interface ProgressViewProps {
   profiles: Record<string, HouseholdProfile>;
@@ -760,19 +760,83 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4">
+      {/* UNIFIED HEALTH, FITNESS & NUTRITION REPORT (§06, §08, §31, §40) */}
+      <UnifiedHealthReportPanel
+        profile={activeProfile}
+        workouts={workouts}
+        meals={meals}
+        trailActivities={trailActivities}
+        hydrationLogs={hydrationLogs}
+        recoveryLogs={recoveryLogs}
+        bodyMetrics={bodyMetrics}
+        dailySteps={dailySteps}
+        exerciseHistory={exerciseHistory}
+        onNavigateTab={onNavigateTab}
+        onApplyRecommendation={onApplyRecommendation}
+      />
+
+      <div className="divide-y divide-slate-100 rounded-3xl bg-white shadow-sm dark:divide-slate-800 dark:bg-[#111827]">
+        <ReportSection icon={TrendingUp} title="Strength, consistency & Wrapped">
+      {/* ANALYTICS OVERVIEW (Timeframe + Muscle Split + Strength Curve) */}
+      <section className="px-4 pb-2 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            {activeProfile.name}’s training
+          </h2>
+          <div
+            role="tablist"
+            aria-label="Analytics timeframe"
+            className="inline-flex rounded-2xl bg-slate-100 p-1 dark:bg-slate-900"
+          >
+            {(
+              [
+                ['30d', '30 days'],
+                ['90d', '3 months'],
+                ['all', 'All'],
+              ] as const
+            ).map(([val, label]) => {
+              const isActive = analyticsRange === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setAnalyticsRange(val)}
+                  className={`relative min-h-11 rounded-xl px-3 text-xs font-bold transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="progress-range-pill"
+                      transition={CARD_BOUNDS_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
       {/* MONTHLY WRAPPED STORY CARD (Gymie Royal Blue + Concentric Rings + Partner Nudge) */}
-      <section className="tenax-rings-bg relative overflow-hidden rounded-[32px] border border-blue-500/40 bg-gradient-to-br from-[#1D4ED8] via-[#2563EB] to-[#1E3A8A] p-6 text-white shadow-lg shadow-blue-600/15 sm:p-8">
-        <div className="relative z-10 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+      <section className="tenax-rings-bg relative overflow-hidden mt-4 rounded-2xl bg-gradient-to-br from-[#1D4ED8] via-[#2563EB] to-[#1E3A8A] p-4 text-white sm:p-5">
+        <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="font-mono-num text-[11px] font-extrabold tracking-[0.2em] text-blue-100 uppercase">
-              {new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })} · Wrapped
+              {analyticsRange === '30d' ? 'Last 30 days' : analyticsRange === '90d' ? 'Last 90 days' : 'All time'} · Wrapped
             </p>
             <div className="mt-2 flex items-baseline gap-3">
-              <span className="font-display text-6xl font-black leading-none tracking-tighter text-white sm:text-7xl">
+              <span className="font-display text-4xl font-black leading-none tracking-tighter text-white sm:text-5xl">
                 <AnimatedNumber value={rangeSummary.workoutsCount} />
               </span>
-              <span className="font-display text-xl font-extrabold text-blue-100 sm:text-2xl">
+              <span className="font-display text-lg font-bold text-blue-100">
                 {rangeSummary.workoutsCount === 1 ? 'workout' : 'workouts'}
               </span>
             </div>
@@ -781,7 +845,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <span className="font-mono-num font-bold text-white">
                 <AnimatedNumber value={rangeSummary.totalMinutes / 60} decimals={1} suffix=" hrs" />
               </span>{' '}
-              ·{' '}
+              ({rangeSummary.totalMinutes} min) ·{' '}
               <span className="font-mono-num font-bold text-white">
                 <AnimatedNumber value={rangeSummary.totalVolumeKg} formatLocale suffix=" kg" />
               </span>{' '}
@@ -820,117 +884,6 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
         </div>
       </section>
-
-      {/* UNIFIED HEALTH, FITNESS & NUTRITION REPORT (§06, §08, §31, §40) */}
-      <UnifiedHealthReportPanel
-        profile={activeProfile}
-        workouts={workouts}
-        meals={meals}
-        trailActivities={trailActivities}
-        hydrationLogs={hydrationLogs}
-        recoveryLogs={recoveryLogs}
-        bodyMetrics={bodyMetrics}
-        dailySteps={dailySteps}
-        exerciseHistory={exerciseHistory}
-        onNavigateTab={onNavigateTab}
-        onApplyRecommendation={onApplyRecommendation}
-      />
-
-      {/* PLANNED RECOVERY REWARDS, MEASURABLE GOALS & SHARED CHALLENGES (§12, §15, §18) */}
-      <GoalsAndChallengesPanel
-        profiles={profiles}
-        memberKeys={memberKeys}
-        activeProfile={activeProfile}
-        workouts={workouts}
-        meals={meals}
-        trailActivities={trailActivities}
-        recoveryLogs={recoveryLogs}
-        dailySteps={dailySteps}
-        personalGoals={personalGoals}
-        challenges={challenges}
-        canWrite={canWriteProfile}
-        onLogRecovery={(entry) => onLogRecovery?.(entry)}
-        onAddGoal={(goal) => onAddGoal?.(goal)}
-        onDeleteGoal={(goalId) => onDeleteGoal?.(goalId)}
-        onCreateChallenge={(ch) => onCreateChallenge?.(ch)}
-        onToggleJoinChallenge={(id, pk) => onToggleJoinChallenge?.(id, pk)}
-        onToggleChallengeSharing={(id) => onToggleChallengeSharing?.(id)}
-      />
-
-      {/* ANALYTICS OVERVIEW (Timeframe + Muscle Split + Strength Curve) */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold text-blue-600 dark:text-blue-400">
-              Report &amp; Stats · {activeProfile.name}
-            </p>
-            <h1 className="mt-1 font-display text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-              Strength &amp; Consistency
-            </h1>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Analytics timeframe"
-            className="inline-flex rounded-2xl bg-slate-100 p-1 dark:bg-slate-900"
-          >
-            {(
-              [
-                ['30d', '30 days'],
-                ['90d', '3 months'],
-                ['all', 'All'],
-              ] as const
-            ).map(([val, label]) => {
-              const isActive = analyticsRange === val;
-              return (
-                <button
-                  key={val}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setAnalyticsRange(val)}
-                  className={`relative min-h-[42px] rounded-xl px-3.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'text-white'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="progress-range-pill"
-                      transition={CARD_BOUNDS_SPRING}
-                      aria-hidden="true"
-                      className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm"
-                    />
-                  )}
-                  <span className="relative z-10">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 3 Crisp Summary Tiles */}
-        <div className="mt-5 grid grid-cols-3 gap-3">
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Workouts</p>
-            <p className="mt-1 font-mono-num text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
-              <AnimatedNumber value={rangeSummary.workoutsCount} />
-            </p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Total Min</p>
-            <p className="mt-1 font-mono-num text-xl font-bold text-blue-600 sm:text-2xl dark:text-blue-400">
-              {rangeSummary.totalMinutes}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Volume (kg)</p>
-            <p className="mt-1 font-mono-num text-xl font-bold text-violet-700 sm:text-2xl dark:text-violet-400">
-              {rangeSummary.totalVolumeKg.toLocaleString()}
-            </p>
-          </div>
-        </div>
 
         {/* Muscle Group Split Donut + Strength Curve */}
         <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -1147,9 +1100,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
         </div>
       </section>
-
+        </ReportSection>
+        <ReportSection icon={Scale} title="Weight log & trends">
       {/* BODY METRICS & WEIGHT TRACKER */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
+      <section className="px-4 pb-2 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
@@ -1359,9 +1313,35 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
         </div>
       </section>
+        </ReportSection>
+        <ReportSection icon={Trophy} title="Goals, recovery & challenges">
+          <div className="bg-slate-50 px-2 py-2 sm:px-4 dark:bg-slate-950/40">
+      {/* PLANNED RECOVERY REWARDS, MEASURABLE GOALS & SHARED CHALLENGES (§12, §15, §18) */}
+      <GoalsAndChallengesPanel
+        profiles={profiles}
+        memberKeys={memberKeys}
+        activeProfile={activeProfile}
+        workouts={workouts}
+        meals={meals}
+        trailActivities={trailActivities}
+        recoveryLogs={recoveryLogs}
+        dailySteps={dailySteps}
+        personalGoals={personalGoals}
+        challenges={challenges}
+        canWrite={canWriteProfile}
+        onLogRecovery={(entry) => onLogRecovery?.(entry)}
+        onAddGoal={(goal) => onAddGoal?.(goal)}
+        onDeleteGoal={(goalId) => onDeleteGoal?.(goalId)}
+        onCreateChallenge={(ch) => onCreateChallenge?.(ch)}
+        onToggleJoinChallenge={(id, pk) => onToggleJoinChallenge?.(id, pk)}
+        onToggleChallengeSharing={(id) => onToggleChallengeSharing?.(id)}
+      />
 
+          </div>
+        </ReportSection>
+        <ReportSection icon={Users} title="Group leaderboard & nudges">
       {/* TRAINING GROUP LEADERBOARD (1–6 PEOPLE) & NUDGE BAR */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
+      <section className="px-4 pb-2 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
@@ -1527,9 +1507,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </p>
         )}
       </section>
-
+        </ReportSection>
+        <ReportSection icon={ImagePlus} title="Group milestone wall">
       {/* Group Photo Wall */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
+      <section className="px-4 pb-2 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
@@ -1707,10 +1688,73 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
         )}
       </section>
-
-      {/* SETTINGS HUB: Manage Group (up to 6), Editable Goals & Equipment, Connected Apps & Sync, Cloud Sync */}
-      <section className="grid grid-cols-1 gap-6 md:grid-cols-12">
-        <div className="space-y-6 rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827] md:col-span-7">
+        </ReportSection>
+        <ReportSection icon={Activity} title="Recent workouts" count={activeWorkouts.length}>
+          <div className="px-4 sm:px-6">
+            {activeWorkouts.length === 0 ? (
+              <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                No workouts logged yet for {activeProfile.name}. Start today’s session from Home or Train to record your first summary.
+              </p>
+            ) : (
+              <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+                {activeWorkouts.slice(0, 6).map((w) => (
+                  <li key={w.id} className="py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{w.title}</p>
+                      <span className="font-mono-num shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400">
+                        +{w.vitalityAwarded} momentum
+                      </span>
+                    </div>
+                    <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
+                      {w.loggedAtIso ? formatShortTimestamp(w.loggedAtIso) : w.loggedDate} · {w.durationMin} min · {w.caloriesBurned>0?w.caloriesBurned+' kcal':'Energy unavailable'}
+                      {w.totalVolumeKg > 0 ? ` · ${w.totalVolumeKg.toLocaleString()} kg` : ''}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </ReportSection>
+        <ReportSection icon={Share2} title="Create a progress card">
+          <div className="px-4 sm:px-6">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Share Progress Card
+              </h3>
+              <button
+                type="button"
+                onClick={generateSharePoster}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-violet-700 px-3.5 text-xs font-semibold text-white hover:bg-violet-800"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>Create Card</span>
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Generate a clean summary image from your real logged stats to share with your group.
+            </p>
+            <canvas ref={canvasRef} className="hidden" />
+            {posterUrl && (
+              <div className="mt-4 space-y-3">
+                <img
+                  src={posterUrl}
+                  alt="Generated Gymie weekly progress poster"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-slate-800"
+                />
+                <a
+                  href={posterUrl}
+                  download={`gymie-${activeProfile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-progress.png`}
+                  className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-600 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Download PNG</span>
+                </a>
+              </div>
+            )}
+          </div>
+        </ReportSection>
+        <ReportSection icon={SlidersHorizontal} title="Settings, goals & connected apps">
+          <div className="space-y-6 px-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
               Group, Goals &amp; Connected Apps
@@ -2082,76 +2126,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               </button>
             </div>
           </div>
-        </div>
-
-        {/* Share Progress Poster + Recent Workout History */}
-        <div className="space-y-6 md:col-span-5">
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                Share Progress Card
-              </h3>
-              <button
-                type="button"
-                onClick={generateSharePoster}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-violet-700 px-3.5 text-xs font-semibold text-white hover:bg-violet-800"
-              >
-                <Share2 className="h-3.5 w-3.5" />
-                <span>Create Card</span>
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Generate a clean summary image from your real logged stats to share with your group.
-            </p>
-            <canvas ref={canvasRef} className="hidden" />
-            {posterUrl && (
-              <div className="mt-4 space-y-3">
-                <img
-                  src={posterUrl}
-                  alt="Generated Gymie weekly progress poster"
-                  className="w-full rounded-2xl border border-slate-200 dark:border-slate-800"
-                />
-                <a
-                  href={posterUrl}
-                  download={`gymie-${activeProfile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-progress.png`}
-                  className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-600 text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>Download PNG</span>
-                </a>
-              </div>
-            )}
           </div>
-
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              Recent Logged Workouts ({activeWorkouts.length})
-            </h3>
-            {activeWorkouts.length === 0 ? (
-              <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                No workouts logged yet for {activeProfile.name}. Start today’s session from Home or Train to record your first summary.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-                {activeWorkouts.slice(0, 6).map((w) => (
-                  <li key={w.id} className="py-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{w.title}</p>
-                      <span className="font-mono-num shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400">
-                        +{w.vitalityAwarded} momentum
-                      </span>
-                    </div>
-                    <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
-                      {w.loggedAtIso ? formatShortTimestamp(w.loggedAtIso) : w.loggedDate} · {w.durationMin} min · {w.caloriesBurned>0?w.caloriesBurned+' kcal':'Energy unavailable'}
-                      {w.totalVolumeKg > 0 ? ` · ${w.totalVolumeKg.toLocaleString()} kg` : ''}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      </section>
+        </ReportSection>
+      </div>
 
       {/* Monthly Recap Editorial Story Modal */}
       {recapOpen && (

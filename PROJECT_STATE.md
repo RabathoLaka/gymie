@@ -13,3 +13,7 @@ Use the private build on one controlled HTTPS origin with the existing Studio co
 ## Outstanding acceptance
 
 End-to-end approval on actual phones covers Safari installation and upgrades, offline interruption, camera accuracy, GPS continuity, keyboard and assistive technology, partner sign-in, separation and conflict handling, data transfers, live coaching, media entitlement, closed-app notifications and signed HealthKit. The public static installation cannot operate those private services. Background tracking, direct gym equipment, standalone Watch support and live Watch heart rate require further native work. Account access and phone permissions remain under the owner’s control.
+
+## Interface revision
+
+The design reference set covers only the PDF images labelled UI reference on pages 9, 33, 45, 49 and 51. Today combines the weekly date selector with one session action and a progress summary. The app groups secondary controls by task. Workouts prioritises the current set, Food uses a single logging tool at a time, Routes centres the map or current activity, and Reports leads with the selected period and an interactive chart. Account separates personal settings, preferences and connections. Keep the existing Studio service, media, data model and private environment when importing these components.

@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowRight,
+  ArrowRight, CalendarDays, ChevronRight, Dumbbell, Utensils, Video,
   BookOpen,
   Check,
   ChevronDown,
-  ChevronUp,
   Compass,
   Pencil,
   Play,
@@ -162,7 +161,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       return;
     }
     if (!isSignedIn) {
-      setJournalError('Sign in under Progress > Settings to refresh guides with AI.');
+      setJournalError('Sign in through Account to refresh guides with AI.');
       return;
     }
     setRefreshingArticle(true);
@@ -188,8 +187,195 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
+
+  const [videosOpen, setVideosOpen] = useState(false);
+  const now = new Date();
+  const todayIndex = (now.getDay()+6)%7;
+  const dateFor = (index:number) => new Date(now.getFullYear(), now.getMonth(), now.getDate()+index-todayIndex,12);
+  const selectedDate = dateFor(activeDay.dayIndex);
+  const displayDate = (value:Date) => value.toLocaleDateString('en-GB',{day:'numeric',month:'long'});
+  const today = todayIndex === activeDay.dayIndex;
+  const energyPct = profile.targetCalories > 0 ? Math.min(100, Math.max(0, 100*todayCalories/profile.targetCalories)) : 0;
+  const [planExpanded, setPlanExpanded] = useState(false);
+  const [weightsExpanded, setWeightsExpanded] = useState(false);
+
   return (
-    <div className="space-y-6 sm:space-y-7">
+    <div className="today-view">
+      <div className="today-heading">
+        <div>
+          <p>{now.toLocaleDateString('en-GB',{weekday:'long'})} · {displayDate(now)}</p>
+          <h1>Today</h1>
+        </div>
+        <div className="today-members">
+          <label className="today-select">
+            <select aria-label="Switch person" value={activeProfileKey} onChange={e=>onSelectProfile(e.target.value as ProfileKey)}>
+              {memberKeys.map(key=>profiles[key] && <option key={key} value={key}>{profiles[key].name}</option>)}
+            </select>
+            <ChevronDown aria-hidden size={16}/>
+          </label>
+          {memberKeys.length < MAX_GROUP_MEMBERS && <button type="button" onClick={onOpenFirstRunSetup} aria-label="Add a person or edit setup"><Plus size={18}/></button>}
+        </div>
+      </div>
+      <div className="today-layout">
+        <div className="today-lead">
+          {!draftForProfile && <div className="today-week" role="group" aria-label="Choose a workout day">
+            {weeklyPlan.map((day,idx)=>{
+              const date = dateFor(day.dayIndex);
+              const done = loggedWeekdaySet.has(day.dayIndex);
+              return <button key={day.dayIndex} type="button" aria-pressed={idx===selectedDayIdx}
+                aria-current={day.dayIndex===todayIndex?'date':undefined}
+                aria-label={`${day.dayName}, ${displayDate(date)}, ${day.title}${done?', logged':''}`}
+                onClick={()=>onSelectDay(idx)}>
+                <span>{day.shortDay}</span><strong>{date.getDate()}</strong>
+                {done && <Check aria-hidden size={12}/>}
+              </button>
+            })}
+          </div>}
+          <section className="today-feature" aria-labelledby="today-workout">
+            <img src={BRAND_ASSETS.virtualStudio} alt="" fetchPriority="high"/>
+            <div className="today-focus">
+              <p>{draftForProfile?'In progress':today?'Today’s session':activeDay.dayName+' · '+displayDate(selectedDate)}</p>
+              <h2 id="today-workout">{draftForProfile?.title ?? activeDay.title}</h2>
+              {draftForProfile && draftStats ? <p className="today-meta">{draftStats.completedSets} of {draftStats.totalSets} sets · {formatTimer(draftElapsed)}</p>
+                : <p className="today-meta">{activeDay.exerciseIds.length} exercises · {activeDay.durationMin} min</p>}
+              <button type="button" className="today-start" onClick={()=>draftForProfile?onResumeWorkout():onStartDayWorkout(activeDay)}>
+                <Play size={16} fill="currentColor" aria-hidden/>{draftForProfile?'Resume workout':activeDay.isRecovery?'Start recovery':'Start workout'}
+              </button>
+            </div>
+            {!draftForProfile && <button className="today-edit" type="button" onClick={()=>onEditPlanDay(activeDay.dayIndex)} aria-label={'Edit '+activeDay.dayName+' workout'}><Pencil size={16}/></button>}
+          </section>
+          <div className="today-links">
+            <button aria-expanded={planExpanded} aria-controls="today-plan" onClick={()=>setPlanExpanded(v=>!v)}>
+              <CalendarDays size={17} aria-hidden/>Week plan<ChevronDown size={14} aria-hidden/>
+            </button>
+            <button onClick={()=>onNavigate('trails')}><Compass size={17} aria-hidden/>Outdoor GPS</button>
+          </div>
+          <div hidden={!planExpanded} id="today-plan" className="today-drawer">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono-num text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+              {loggedWeekdaySet.size} days logged · {plannedStrengthDays} training days planned
+            </p>
+            <button
+              type="button"
+              onClick={() => onEditPlanDay(activeDay.dayIndex)}
+              className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              <Pencil className="h-3 w-3" />
+              <span>Edit {activeDay.shortDay}</span>
+            </button>
+          </div>
+
+          <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+            {weeklyPlan.map((day, idx) => {
+              const isSelected = idx === selectedDayIdx;
+              const isDone = loggedWeekdaySet.has(day.dayIndex);
+              return (
+                <li key={day.dayIndex} className="flex items-center justify-between gap-3 py-3">
+                  <button
+                    type="button"
+                    onClick={() => { onSelectDay(idx); if (!draftForProfile) setPlanExpanded(false); }}
+                    className="flex flex-1 min-w-0 items-center gap-3 text-left"
+                  >
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                        isDone
+                          ? 'border-emerald-500 bg-emerald-500 text-white'
+                          : isSelected
+                            ? 'border-blue-600 bg-blue-50 text-blue-600 dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-400'
+                            : 'border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      {isDone && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                    <div className="min-w-0">
+                      <p
+                        className={`truncate text-sm font-bold ${
+                          isSelected
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {day.shortDay} — {day.title}
+                      </p>
+                      <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
+                        {day.exerciseIds.length} exercises · ~{day.durationMin} min
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectDay(idx);
+                      onStartDayWorkout(day);
+                    }}
+                    aria-label={`Start ${day.dayName} ${day.title}`}
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors ${
+                      isSelected
+                        ? 'bg-slate-900 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500'
+                        : 'bg-slate-100 text-slate-600 hover:bg-blue-600 hover:text-white dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={onRefreshPlan}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:border-blue-500 dark:border-slate-700 dark:text-slate-200"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Shift Days</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('train')}
+              className="min-h-11 px-2 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              See all routines →
+            </button>
+          </div>
+
+          </div>
+          {dailyTraining}
+        </div>
+        <section className="today-stats" aria-labelledby="activity-title">
+          <div className="today-subheading">
+            <h2 id="activity-title">Your activity</h2>
+            <button onClick={()=>onNavigate('progress')}>Reports <ArrowRight aria-hidden size={16}/></button>
+          </div>
+          <div className="today-metrics">
+            <button type="button" className="today-momentum" onClick={()=>onNavigate('progress')}>
+              <div className="today-ring">
+                <svg aria-hidden="true" viewBox="0 0 100 100" fill="none" strokeWidth={9}>
+                  <defs><linearGradient id="momentum-ring" x1="0" y1="0" x2="1" y2="1"><stop stopColor="var(--gymie-accent)"/><stop offset="1" stopColor="#9361fa"/></linearGradient></defs>
+                  <circle cx="50" cy="50" r="44" stroke="currentColor" opacity=".12"/>
+                  <circle cx="50" cy="50" r="44" stroke="url(#momentum-ring)" strokeDasharray={ringCircumference} strokeDashoffset={ringOffset} strokeLinecap={activityPct?'round':'butt'}/>
+                </svg>
+                <b>{activityPct}%</b>
+              </div>
+              <span>Weekly momentum<strong>{profile.vitalityPoints} <small>/ {profile.vitalityGoal} pts</small></strong><small>{momentum.level}</small></span>
+              <ChevronRight size={17} aria-hidden/>
+            </button>
+            <div className="today-pair">
+              <button onClick={()=>onNavigate('progress')}><span><Dumbbell aria-hidden size={16}/>Workouts</span><strong>{profile.weeklyWorkouts} <small>in 7 days</small></strong>
+                <small>{profile.streakDays>0?profile.streakDays+' day streak':'No active streak'}</small></button>
+              <button onClick={()=>onNavigate('trails')}><span><Compass size={16} aria-hidden/>Outdoor</span><strong>{profile.weeklyKm.toFixed(1)} <small>km</small></strong><small>Last 7 days</small></button>
+            </div>
+            <button type="button" onClick={()=>onNavigate('fuel')} className="today-energy">
+              <span><Utensils size={16} aria-hidden/>Food today</span>
+              <strong>{todayCalories} <small>/ {profile.targetCalories} kcal</small></strong>
+              <span aria-hidden className="today-meter"><i style={{width:energyPct+'%'}}/></span>
+              <small>{todayProtein} of {profile.targetProtein} g protein</small>
+            </button>
+          </div>
+        </section>
+      </div>
       {/* Frictionless Onboarding Banner (1-tap setup for up to 6 people) */}
       {showFirstRunCard && (
         <section
@@ -199,10 +385,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                Quick Setup · Supports up to {MAX_GROUP_MEMBERS} people
+                Set up this device
               </p>
               <h2 className="mt-0.5 font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                Tailor Gymie to your goal, kit &amp; Apple Health
+                Who’s training here?
               </h2>
             </div>
             <button
@@ -242,296 +428,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* Top Row: Clean Greeting + Flexible 1–6 Person Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {profile.goal}
-            {profile.clubBranch ? ` · ${profile.clubBranch}` : ''}
-          </p>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
-            Today
-          </h1>
-        </div>
 
-        <div className="flex items-center gap-1.5 max-w-full overflow-x-auto no-scrollbar">
-          <div
-            className="inline-flex items-center rounded-full bg-slate-200/75 p-1 dark:bg-slate-900"
-            role="group"
-            aria-label="Switch person"
-          >
-            {memberKeys.map((key) => {
-              const p = profiles[key];
-              if (!p) return null;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={activeProfileKey === key}
-                  onClick={() => onSelectProfile(key)}
-                  className={`min-h-[40px] rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    activeProfileKey === key
-                      ? 'bg-slate-900 text-white shadow-sm dark:bg-blue-600'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              );
-            })}
-          </div>
-          {memberKeys.length < MAX_GROUP_MEMBERS && (
-            <button
-              type="button"
-              onClick={onOpenFirstRunSetup}
-              aria-label="Add another person or edit setup"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* HERO: Today's Workout Card + Quick Launch Photo */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-stretch lg:gap-5">
-        <div className="flex flex-col justify-between rounded-3xl bg-[#0B1020] p-5 text-white shadow-sm sm:p-7 md:col-span-7 dark:border dark:border-slate-800">
+      <section className="today-library" aria-label="Training tools">
+        {onOpenCoachTeam && <div className="today-coach">
+          <button type="button" onClick={()=>onOpenCoachTeam('chat')}><Sparkles size={19} aria-hidden/>AI coach</button>
           <div>
-            <p className="font-mono-num text-[11px] font-semibold tracking-wider text-blue-300 uppercase">
-              Your Plan · {loggedWeekdaySet.size} / {plannedStrengthDays} Workouts This Week
-            </p>
-            <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              {draftForProfile ? draftForProfile.title : activeDay.title}
-            </h2>
-            <p className="mt-2 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-              {draftForProfile && draftStats ? (
-                <>
-                  In progress ·{' '}
-                  <span className="font-mono-num font-semibold text-blue-300">
-                    {draftStats.completedSets}/{draftStats.totalSets} sets
-                  </span>{' '}
-                  · <span className="font-mono-num">{formatTimer(draftElapsed)}</span> elapsed.
-                </>
-              ) : (
-                <>
-                  {activeDay.dayName} · {activeDay.focus} ·{' '}
-                  <span className="font-mono-num">{activeDay.exerciseIds.length} exercises</span> ·{' '}
-                  <span className="font-mono-num">~{activeDay.durationMin} min</span>
-                </>
-              )}
-            </p>
-
-            {/* 7-Day Progress Strip */}
-            <div
-              className="mt-5 grid grid-cols-7 gap-1.5"
-              role="tablist"
-              aria-label="Weekly plan days"
-            >
-              {weeklyPlan.map((day, idx) => {
-                const isSelected = idx === selectedDayIdx;
-                const isDone = loggedWeekdaySet.has(day.dayIndex);
-                return (
-                  <button
-                    key={day.dayIndex}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    aria-label={`${day.dayName}: ${day.title}`}
-                    onClick={() => onSelectDay(idx)}
-                    className="group flex flex-col items-center gap-1.5 py-1 text-left"
-                  >
-                    <span
-                      className={`h-1.5 w-full rounded-full transition-colors ${
-                        isSelected
-                          ? 'bg-white'
-                          : isDone
-                            ? 'bg-emerald-400'
-                            : 'bg-white/20 group-hover:bg-white/40'
-                      }`}
-                    />
-                    <span
-                      className={`font-mono-num text-[10px] font-semibold ${
-                        isSelected
-                          ? 'text-white'
-                          : isDone
-                            ? 'text-emerald-300'
-                            : 'text-slate-400'
-                      }`}
-                    >
-                      {day.shortDay}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <button type="button" onClick={()=>onOpenCoachTeam('review')}>Weekly review</button>
+            <button type="button" onClick={()=>onOpenCoachTeam('memory')}>Notes ({memoryCount})</button>
           </div>
-
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-            <button
-              type="button"
-              onClick={() => onNavigate('trails')}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 px-4 text-xs font-semibold text-slate-200 hover:bg-white/10 whitespace-nowrap"
-            >
-              <Compass className="h-3.5 w-3.5 text-blue-300" />
-              <span>Outdoor GPS</span>
-            </button>
-            {draftForProfile ? (
-              <button
-                type="button"
-                onClick={onResumeWorkout}
-                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-full bg-white px-5 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Resume Workout</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onStartDayWorkout(activeDay)}
-                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-full bg-white px-5 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Start {activeDay.shortDay}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Clean Studio Photo Tile */}
-        <div className="relative min-h-[190px] sm:min-h-[220px] overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 md:col-span-5">
-          <img
-            src={BRAND_ASSETS.virtualStudio}
-            alt="People training together in a bright gym studio"
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent" />
-          <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3 text-white sm:bottom-5 sm:left-5 sm:right-5">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-blue-200">
-                {memberKeys.length === 1 ? 'Solo Training' : `Group of ${memberKeys.length}`}
-              </p>
-              <p className="mt-0.5 text-sm font-semibold leading-snug sm:text-base">
-                {profile.name} · {profile.goal}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('train')}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md hover:bg-white/25 whitespace-nowrap shrink-0"
-            >
-              <span>Routines</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </section>
-      {dailyTraining}
-
-      {/* CORE 2-COLUMN SECTION: THIS WEEK'S PLAN + WORKING WEIGHTS & QUICK STATS */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start">
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827] md:col-span-7">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono-num text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-              This week’s workouts
-            </p>
-            <button
-              type="button"
-              onClick={() => onEditPlanDay(activeDay.dayIndex)}
-              className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
-            >
-              <Pencil className="h-3 w-3" />
-              <span>Edit {activeDay.shortDay}</span>
-            </button>
-          </div>
-
-          <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-            {weeklyPlan.map((day, idx) => {
-              const isSelected = idx === selectedDayIdx;
-              const isDone = loggedWeekdaySet.has(day.dayIndex);
-              return (
-                <li key={day.dayIndex} className="flex items-center justify-between gap-3 py-3">
-                  <button
-                    type="button"
-                    onClick={() => onSelectDay(idx)}
-                    className="flex flex-1 min-w-0 items-center gap-3 text-left"
-                  >
-                    <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
-                        isDone
-                          ? 'border-emerald-500 bg-emerald-500 text-white'
-                          : isSelected
-                            ? 'border-blue-600 bg-blue-50 text-blue-600 dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-400'
-                            : 'border-slate-300 dark:border-slate-700'
-                      }`}
-                    >
-                      {isDone && <Check className="h-3.5 w-3.5" />}
-                    </span>
-                    <div className="min-w-0">
-                      <p
-                        className={`truncate text-sm font-bold ${
-                          isSelected
-                            ? 'text-blue-600 dark:text-blue-400'
-                            : 'text-slate-900 dark:text-white'
-                        }`}
-                      >
-                        {day.shortDay} — {day.title}
-                      </p>
-                      <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
-                        {day.exerciseIds.length} exercises · ~{day.durationMin} min
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectDay(idx);
-                      onStartDayWorkout(day);
-                    }}
-                    aria-label={`Start ${day.dayName} ${day.title}`}
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
-                      isSelected
-                        ? 'bg-slate-900 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500'
-                        : 'bg-slate-100 text-slate-600 hover:bg-blue-600 hover:text-white dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-
-          <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onRefreshPlan}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:border-blue-500 dark:border-slate-700 dark:text-slate-200"
-            >
-              <RefreshCw className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Shift Days</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('train')}
-              className="min-h-[42px] px-2 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
-            >
-              See all routines →
-            </button>
-          </div>
-        </div>
-
-        {/* Right: Working Weights + 4 Plain-English Quick Stats */}
-        <div className="space-y-4 md:col-span-5">
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-mono-num text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                Working weights
-              </p>
-              <TrendingUp className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-            </div>
-
+        </div>}
+        <div>
+          <button type="button" className="today-row" aria-expanded={weightsExpanded} aria-controls="weight-list" onClick={()=>setWeightsExpanded(v=>!v)}>
+            <TrendingUp size={19} aria-hidden/>Working weights
+            {suggestions.length>0 && <small>{suggestions.length} updates</small>}<ChevronDown size={17} aria-hidden/>
+          </button>
+          <div className="today-body" id="weight-list" hidden={!weightsExpanded}>
             {topLoggedLifts.length === 0 ? (
               <div className="mt-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
                 Log your first strength workout for {profile.name} to track real weights and get automatic +2.5 kg progression tips.
@@ -596,7 +507,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                 nextKg: item.suggestedKg,
                               });
                             }}
-                            className={`min-h-[40px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                            className={`min-h-[44px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
                               alreadyApplied
                                 ? 'bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                                 : 'bg-emerald-600 text-white hover:bg-emerald-700'
@@ -626,7 +537,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onApplyWeightTarget(appliedUndo.exerciseId, appliedUndo.previousKg);
                     setAppliedUndo(null);
                   }}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 font-semibold text-blue-300 hover:text-white"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 font-semibold text-blue-300 hover:text-white"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Undo</span>
@@ -635,167 +546,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
-              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
-                <svg
-                  className="h-full w-full -rotate-90"
-                  viewBox="0 0 100 100"
-                  aria-label={`Weekly momentum ${activityPct} percent, ${momentum.level}`}
-                >
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="44"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="9"
-                    className="text-slate-200 dark:text-slate-800"
-                  />
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="44"
-                    fill="none"
-                    stroke="#2563EB"
-                    strokeWidth="9"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringOffset}
-                  />
-                </svg>
-                <span className="absolute font-mono-num text-[10px] font-bold text-slate-900 dark:text-white">
-                  {activityPct}%
-                </span>
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Momentum</p>
-                <p className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
-                  {profile.vitalityPoints}
-                </p>
-                <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                  {momentum.level}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('fuel')}
-              className="flex flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-blue-400 dark:border-slate-800 dark:bg-[#111827]"
-            >
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Food Today</p>
-              <p className="mt-0.5 font-mono-num text-base font-bold text-slate-900 dark:text-white">
-                {todayCalories}{' '}
-                <span className="text-[11px] font-normal text-slate-500">kcal</span>
-              </p>
-              <p className="font-mono-num text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                {todayProtein} g / {profile.targetProtein} g protein
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('progress')}
-              className="flex flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-blue-400 dark:border-slate-800 dark:bg-[#111827]"
-            >
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Workouts (7d)</p>
-              <p className="mt-0.5 font-mono-num text-base font-bold text-slate-900 dark:text-white">
-                {profile.weeklyWorkouts}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {profile.streakDays > 0 ? `${profile.streakDays}d streak` : 'Ready to start'}
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('trails')}
-              className="flex flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-blue-400 dark:border-slate-800 dark:bg-[#111827]"
-            >
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Outdoor (7d)</p>
-              <p className="mt-0.5 font-mono-num text-base font-bold text-slate-900 dark:text-white">
-                {profile.weeklyKm.toFixed(1)} km
-              </p>
-              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                {regionHint || 'Walks & runs'}
-              </p>
-            </button>
-          </div>
         </div>
-      </section>
-
-      {/* AI Coach & Weekly Review Strip (includes ChatGPT export inside) */}
-      {onOpenCoachTeam && (
-        <section
-          aria-label="AI Coach and Weekly Review"
-          className="rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-900 via-[#101935] to-[#1D123D] p-5 text-white shadow-sm sm:p-6 dark:border-slate-800"
-        >
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="min-w-0">
-              <p className="font-mono-num text-[11px] font-semibold tracking-wider text-blue-300 uppercase">
-                Smart AI Coach · Built-in &amp; ChatGPT Ready
-              </p>
-              <h2 className="mt-1 font-display text-lg font-bold tracking-tight text-white sm:text-xl">
-                Swap busy machines, check form &amp; review your week
-              </h2>
-              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-                Ask your coaching team directly, save joint notes, or copy {profile.name}’s real log straight into ChatGPT in one tap.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onOpenCoachTeam('chat')}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-slate-950 hover:bg-blue-50 transition-colors whitespace-nowrap"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-                <span>Open AI Coach</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenCoachTeam('review')}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20 transition-colors whitespace-nowrap"
-              >
-                <TrendingUp className="h-3.5 w-3.5 text-emerald-300" />
-                <span>Weekly Review</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenCoachTeam('memory')}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 px-4 text-xs font-semibold text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap"
-              >
-                <span>Notes ({memoryCount})</span>
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Simplified Collapsible Guides Drawer (keeps Today clean & focused) */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-        <button
-          type="button"
-          aria-expanded={guidesOpen}
-          onClick={() => setGuidesOpen((v) => !v)}
-          className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left"
-        >
-          <div className="flex items-start gap-3">
-            <BookOpen className="mt-0.5 h-5 w-5 text-violet-600 dark:text-violet-400 shrink-0" />
-            <div>
-              <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                Training &amp; Food Guides
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Smoothies, quick meals, gym kit tips and steady walking guides.
-              </p>
-            </div>
-          </div>
-          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-            {guidesOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </span>
-        </button>
-
+        <div>
+          <button type="button" className="today-row" aria-expanded={guidesOpen} aria-controls="guide-list" onClick={()=>setGuidesOpen(v=>!v)}>
+            <BookOpen size={19} aria-hidden/>Training &amp; food guides<ChevronDown aria-hidden size={17}/>
+          </button>
+          <div id="guide-list" className="today-body" hidden={!guidesOpen}>
         {guidesOpen && (
           <div className="mt-4 space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -805,7 +561,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     key={art.category}
                     type="button"
                     onClick={() => setActiveCategory(art.category)}
-                    className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    className={`min-h-[44px] rounded-xl px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                       activeCategory === art.category
                         ? 'bg-slate-900 text-white dark:bg-blue-600'
                         : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
@@ -819,7 +575,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="button"
                 disabled={refreshingArticle}
                 onClick={handleRefreshJournal}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:border-blue-400 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:border-blue-400 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshingArticle ? 'animate-spin' : ''}`} />
                 <span>{refreshingArticle ? 'Refreshing…' : 'Fresh Edition'}</span>
@@ -868,10 +624,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </div>
         )}
-      </section>
 
-      {/* Curated In-App YouTube Playlists (§13, §16, §24) */}
-      <YouTubePlaylistSection />
+          </div>
+        </div>
+        <div>
+          <button type="button" className="today-row" aria-expanded={videosOpen} aria-controls="today-videos" onClick={()=>setVideosOpen(v=>!v)}>
+            <Video size={19} aria-hidden/>Video library<ChevronDown aria-hidden size={17}/>
+          </button>
+          <div id="today-videos" hidden={!videosOpen}>{videosOpen && <YouTubePlaylistSection/>}</div>
+        </div>
+      </section>
     </div>
   );
 };

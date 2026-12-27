@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Check, Hourglass, Timer } from 'lucide-react';
 import { formatTimer } from '../utils/fitnessMath';
 import { EFFORT_LABELS, exerciseUnit, findActiveSetIndex, formatPerformance, measureSet, type ActiveSetRow, type ExercisePerformanceRecord } from '../utils/workoutSession';
@@ -14,6 +14,7 @@ interface Props {
   complete: (index: number, done: boolean) => void;
   restSeconds: number;
   cycleRest: () => void;
+  editValue?: (field: 'reps' | 'weightKg') => void;
 }
 
 // Allow empty and decimal text while editing on iOS. A partial value must
@@ -37,7 +38,7 @@ function NumericField({ value, label, load, change, disabled }: {
   );
 }
 
-export function SetEditor({ exercise, rows, previous, paused, elapsedSec, update, complete, restSeconds, cycleRest }: Props) {
+export function SetEditor({ exercise, rows, previous, paused, elapsedSec, update, complete, restSeconds, cycleRest, editValue }: Props) {
   const unit = exerciseUnit(exercise);
   const timed = unit === 'durationSec';
   const unitLabel = timed ? 'seconds' : unit === 'distanceM' ? 'metres' : 'reps';
@@ -48,29 +49,54 @@ export function SetEditor({ exercise, rows, previous, paused, elapsedSec, update
   const layout = timed
     ? 'grid-cols-[32px_minmax(0,1fr)_44px] sm:grid-cols-[44px_minmax(0,1fr)_112px_48px]'
     : 'grid-cols-[28px_minmax(0,1fr)_minmax(0,1.2fr)_44px] sm:grid-cols-[44px_minmax(0,1fr)_84px_96px_48px]';
-  const adjust = 'min-h-11 rounded-xl border border-slate-200 bg-white px-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900';
+  const adjust = 'flex size-11 shrink-0 items-center justify-center rounded-xl text-xl font-medium text-blue-700 hover:bg-blue-100 dark:text-blue-200 dark:hover:bg-blue-900';
   const changeCount = (index: number, value: number) => update(index, { [unit]: Math.min(99999, Math.max(1, value)), workEndsAtSec: undefined });
   const changeLoad = (index: number, value: number) => update(index, { weightKg: Math.min(9999.99, Math.max(0, Number(value.toFixed(2)))) });
 
   return (
     <>
       {active && !active.done && (
-        <div data-testid="active-set-card" className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/45 p-2 sm:p-3.5 dark:border-blue-900/70 dark:bg-blue-950/20">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-xs text-blue-900 dark:text-blue-200">
-            <strong>Set {idx + 1} · {formatPerformance(active)}</strong>
+        <div data-testid="active-set-card" className="mt-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <strong className="text-sm text-slate-900 dark:text-white">Set {idx + 1} of {rows.length}</strong>
             <span>{EFFORT_LABELS[active.effort]}</span>
           </div>
-          <div className={`grid gap-1 ${timed ? 'grid-cols-2' : 'grid-cols-2 min-[390px]:grid-cols-4'}`}>
-            {([-1, 1] as const).map(sign => <button key={sign} type="button" className={adjust}
-              aria-label={`${sign < 0 ? 'Decrease' : 'Increase'} active set ${unitLabel} by ${step}`}
-              onClick={() => changeCount(idx, (active[unit] ?? 1) + sign * step)}>
-              {sign < 0 ? '−' : '+'}{step} {timed ? 's' : unit === 'distanceM' ? 'm' : 'rep'}
-            </button>)}
-            {!timed && ([-1, 1] as const).map(sign => <button key={sign} type="button" className={adjust}
-              aria-label={`${sign < 0 ? 'Decrease' : 'Increase'} active set load by 2.5 kg`}
-              onClick={() => changeLoad(idx, active.weightKg + sign * 2.5)}>
-              {sign < 0 ? '−' : '+'}2.5 kg
-            </button>)}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {([unit, ...(timed ? [] : ['weightKg' as const])]).map(field => {
+              const load = field === 'weightKg';
+              const label = load ? 'kg' : unitLabel;
+              const value = active[field] ?? 1;
+              const change = (next: number) => load ? changeLoad(idx, next) : changeCount(idx, next);
+              const delta = load ? 2.5 : step;
+              const accessibleLabel = 'Set ' + (idx + 1) + ' ' + (load ? 'weight in kg' : unitLabel);
+              const nudge = (sign: number) => (
+                <button type="button" className={adjust}
+                  aria-label={(sign < 0 ? 'Decrease' : 'Increase') + ' active set ' + (load ? 'load by 2.5 kg' : label + ' by ' + delta)}
+                  onClick={() => change(value + sign * delta)}>
+                  {sign < 0 ? '−' : '+'}
+                </button>
+              );
+              return (
+                <div key={field} className={'flex items-center justify-between gap-1 rounded-2xl bg-blue-50 px-2 py-2 dark:bg-blue-950/40' + (timed ? ' sm:col-span-2' : '')}>
+                  {nudge(-1)}
+                  {editValue && (field === 'reps' || field === 'weightKg') ? (
+                    <button type="button" aria-label={accessibleLabel + ', ' + value + '. Edit on keypad'}
+                      onClick={() => editValue(field)}
+                      className="min-h-12 min-w-0 flex-1 rounded-xl font-mono-num text-2xl font-bold text-slate-950 [overflow-wrap:anywhere] dark:text-white">
+                      {value} <span className="text-sm font-medium text-slate-600 dark:text-slate-300">{label}</span>
+                    </button>
+                  ) : (
+                    <label className="flex min-w-0 flex-1 items-center justify-center gap-2 text-xs font-semibold">
+                      <span className="min-w-0 max-w-28">
+                        <NumericField key={idx} value={value} label={accessibleLabel} load={load} change={change} disabled={false} />
+                      </span>
+                      {label}
+                    </label>
+                  )}
+                  {nudge(1)}
+                </div>
+              );
+            })}
           </div>
           {timed && (
             <button type="button" disabled={paused}
@@ -80,11 +106,11 @@ export function SetEditor({ exercise, rows, previous, paused, elapsedSec, update
               {remaining === null ? 'Start ' + formatTimer(active.durationSec ?? 0) : remaining === 0 ? 'Time up · Restart' : formatTimer(remaining) + ' · Stop'}
             </button>
           )}
-          <div className="mt-2 grid grid-cols-4 gap-1">
+          <div role="group" aria-label="Set effort" className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-100 p-1 dark:bg-slate-800">
             {(['Easy', 'Solid', 'Hard', 'Max'] as const).map(level => (
               <button key={level} type="button" aria-pressed={active.effort === level}
                 onClick={() => update(idx, { effort: level })}
-                className={`min-h-11 rounded-xl text-xs font-semibold ${active.effort === level ? 'bg-violet-700 text-white' : 'border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'}`}>
+                className={`min-h-11 rounded-xl text-xs font-semibold ${active.effort === level ? 'bg-violet-700 text-white' : 'text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-700'}`}>
                 {level}
               </button>
             ))}
@@ -93,7 +119,8 @@ export function SetEditor({ exercise, rows, previous, paused, elapsedSec, update
         </div>
       )}
 
-      <div className="mt-4">
+      {unit !== 'reps' && <details className="mt-3 border-t border-slate-100 dark:border-slate-800">
+        <summary className="min-h-12 cursor-pointer py-3 text-sm font-semibold">All sets &amp; previous results</summary>
         <div className={`grid ${layout} items-center gap-1.5 px-1 pb-2 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:gap-2 sm:px-2 dark:text-slate-400`}>
           <span>Set</span><span className="hidden sm:block">Last</span>
           <span>{unitLabel}</span>{!timed && <span>kg</span>}<span>Done</span>
@@ -101,8 +128,7 @@ export function SetEditor({ exercise, rows, previous, paused, elapsedSec, update
         {rows.map((row, i) => {
           const lastSet = previous?.completedSets?.[i] ?? previous;
           return (
-            <React.Fragment key={i}>
-              <div className={`grid ${layout} items-center gap-1.5 rounded-2xl border px-1 py-1.5 sm:gap-2 sm:px-2 ${
+            <div key={i} className={`grid ${layout} items-center gap-1.5 rounded-2xl border px-1 py-1.5 sm:gap-2 sm:px-2 ${
                 row.done ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/25'
                 : i === idx ? 'border-blue-500 bg-blue-50/35 dark:bg-blue-950/20' : 'border-slate-200 dark:border-slate-800'
               }`}>
@@ -121,18 +147,14 @@ export function SetEditor({ exercise, rows, previous, paused, elapsedSec, update
                   <Check className="h-5 w-5" />
                 </button>
               </div>
-              {i < rows.length - 1 && (
-                <div className="flex justify-center">
-                  <button type="button" onClick={cycleRest} className="inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                    <Hourglass className="h-3.5 w-3.5" />
-                    <span>{restSeconds}s rest</span>
-                  </button>
-                </div>
-              )}
-            </React.Fragment>
           );
         })}
-      </div>
+        {rows.length > 1 && (
+          <button type="button" onClick={cycleRest} className="inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-violet-700 dark:text-violet-300">
+            <Hourglass className="size-4" />{restSeconds}s rest between sets
+          </button>
+        )}
+      </details>}
     </>
   );
 }

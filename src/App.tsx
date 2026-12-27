@@ -1,3 +1,4 @@
+import { AccountSection, openAccountSection } from './components/AccountSection';
 import { LegacyImport } from './components/LegacyImport';
 import { privateBuild } from './utils/accountStorage';
 import {SavedRecord} from './components/SavedRecord';
@@ -10,6 +11,7 @@ import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { Activity, ArrowRight, BarChart3, Bell, Compass, Dumbbell, Sparkles, User, Utensils } from 'lucide-react';
 import {
   EXERCISES_CATALOG,
+  BRAND_ASSETS,
   INITIAL_COMMUNITY_PHOTOS,
   INITIAL_JOURNAL_ARTICLES,
   INITIAL_MEALS,
@@ -1473,7 +1475,7 @@ function Gymie() {
     { id: 'account', label: tString(appPreferences.locale, 'nav_account'), icon: User },
   ];
 
-  const showQuickReturnWorkout = hasActiveDraftForProfile && activeTab !== 'train';
+  const showQuickReturnWorkout = hasActiveDraftForProfile && activeTab !== 'train' && activeTab !== 'home';
   const showQuickReturnRoute = Boolean(activeRouteDraftLabel) && activeTab !== 'trails';
 
   return (
@@ -1498,36 +1500,18 @@ function Gymie() {
       </AnimatePresence>
 
       {/* Clean Consistent Top Bar (§28 & §39): Avatar (Account) | Gymie. | Nudge Bell + @Gymie AI */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md pt-safe px-safe dark:border-slate-800 dark:bg-[#0B1120]/95">
+      <header className="gy-top sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md pt-safe px-safe dark:border-slate-800 dark:bg-[#0B1120]/95">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-1 px-3 sm:h-16 sm:px-5 lg:px-8">
-          {/* Left: Active Member Avatar Pill -> Account */}
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.95 }}
-            transition={TACTILE_SPRING}
-            onClick={() => setActiveTab('account')}
-            aria-label={`Account and settings for ${activeProfile.name}`}
-            className="flex min-h-11 min-w-11 items-center gap-2 rounded-full border border-slate-200 bg-slate-50 p-1 min-[450px]:pr-3 transition-colors hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900"
-          >
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 font-display text-xs font-extrabold text-white">
-              {activeProfile.name.slice(0, 2).toUpperCase()}
-            </span>
-            <span className="hidden min-[450px]:block max-w-20 md:max-w-12 lg:max-w-24 truncate text-xs font-bold text-slate-900 dark:text-white">
-              {activeProfile.name}
-            </span>
-          </motion.button>
-
-          {/* Centre: Bold Gymie. Wordmark + Desktop Nav */}
           <div className="flex items-center gap-3 lg:gap-7">
             <motion.button
               type="button"
               whileTap={{ scale: 0.95 }}
               transition={TACTILE_SPRING}
               onClick={() => setActiveTab('home')}
-              aria-label="Gymie Home"
+              aria-label="Gymie Home" aria-current={activeTab==='home'?'page':undefined}
               className="flex min-h-11 items-center gap-1.5 text-left whitespace-nowrap shrink-0"
             >
+              <img alt="" src={BRAND_ASSETS.logo} width="32" height="32" className="rounded-[10px]"/>
               <span className="font-display text-xl font-black tracking-tight text-slate-950 dark:text-white">
                 Gymie<span className="text-blue-600 dark:text-blue-400">.</span>
               </span>
@@ -1564,8 +1548,7 @@ function Gymie() {
             </nav>
           </div>
 
-          {/* Right: Partner Nudge Bell + @Gymie AI Coach Button */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="gy-actions">
             <motion.button
               type="button"
               whileHover={{ rotate: [0, -14, 14, -8, 0], scale: 1.05 }}
@@ -1578,7 +1561,7 @@ function Gymie() {
               aria-label="Send Partner Nudge"
               className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-[19px] w-[19px]" />
             </motion.button>
             <motion.button
               type="button"
@@ -1592,9 +1575,20 @@ function Gymie() {
               aria-label="Open Gymie AI Personal Trainer Team"
               className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-blue-600 px-2 lg:px-3.5 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700 whitespace-nowrap"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>AI Coach</span>
+              <Sparkles className="h-[18px] w-[18px]" />
+              <span>AI coach</span>
             </motion.button>
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.95 }}
+            transition={TACTILE_SPRING}
+            onClick={() => setActiveTab('account')}
+            aria-label={`Account and settings for ${activeProfile.name}`}
+            className="gy-avatar" title={activeProfile.name}
+          >
+            <span>{activeProfile.name.slice(0,2).toUpperCase()}</span>
+          </motion.button>
           </div>
         </div>
       </header>
@@ -1611,8 +1605,8 @@ function Gymie() {
               <Activity className="h-4 w-4 shrink-0" />
               <span>
                 {showQuickReturnWorkout && activeDraft
-                  ? `Active workout in progress: ${activeDraft.title}`
-                  : `Live GPS tracking active: ${activeRouteDraftLabel}`}
+                  ? `Workout · ${activeDraft.title}`
+                  : `GPS · ${activeRouteDraftLabel}`}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -1620,7 +1614,7 @@ function Gymie() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('train')}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-white px-3 text-[11px] font-extrabold text-blue-700 hover:bg-blue-50"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-3 text-[11px] font-extrabold text-blue-700 hover:bg-blue-50"
                 >
                   <span>{tString(appPreferences.locale, 'return_active_workout')}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -1630,7 +1624,7 @@ function Gymie() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('trails')}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-white px-3 text-[11px] font-extrabold text-blue-700 hover:bg-blue-50"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-3 text-[11px] font-extrabold text-blue-700 hover:bg-blue-50"
                 >
                   <span>{tString(appPreferences.locale, 'return_active_route')}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -1804,12 +1798,6 @@ function Gymie() {
 
             {activeTab === 'account' && (
               <>
-              <div id="membership" className="mb-5 space-y-3">
-              <AccountAccess profileKey={activeProfileKey} workouts={workouts} trails={trailSessions} recovery={recoveryLogs}/>
-              <BackupPanel signedIn={!!cloudUser}/>
-              <LegacyImport/>
-              <MusicBar />
-              </div>
               <AccountView
                 profiles={profiles}
                 memberKeys={memberKeys}
@@ -1820,7 +1808,7 @@ function Gymie() {
                 onUpdateProfile={handleUpdateProfile}
                 onImportWorkouts={handleImportWorkouts}
                 onOpenFirstRunSetup={() => setFirstRunModalOpen(true)}
-                onOpenAuthGate={() => document.getElementById('membership')?.scrollIntoView()}
+                onOpenAuthGate={() => openAccountSection('membership')}
                 onReplaySplash={() => setShowSplash(true)}
                 onOpenChatGptAddon={() => setChatGptOpen(true)}
                 onOpenPartnerNudge={() => setNudgeOpen(true)}
@@ -1848,8 +1836,25 @@ function Gymie() {
                 theme={theme}
               />
 </div>}
+        <section className="account-connections" hidden={activeTab!=='account'}>
+          <h2>Connections</h2>
+          <div className="account-list">
+            {activeTab==='account' && <>
+              <AccountSection id="membership" label={privateBuild?'Sign-in, sync & challenges':'Device storage'} icon="account">
+                <AccountAccess profileKey={activeProfileKey} workouts={workouts} trails={trailSessions} recovery={recoveryLogs}/>
+              </AccountSection>
+              <BackupPanel signedIn={!!cloudUser}/>
+              <LegacyImport/>
+              <AccountSection id="account-music" label="Workout music" icon="music"><MusicBar /></AccountSection>
+            </>}
+            <AccountSection id="account-health" label="Apple Health" icon="health">
         <DeviceHealth profileKey={activeProfileKey} onReading={onReading} hidden={activeTab!=='account'}/>
-        <div id="reminder-connect"><ReminderSync profileKey={activeProfileKey} prefs={appPreferences} onChange={handleUpdateAppPreferences} sessions={scheduledSessions} plan={weeklyPlan} workouts={workouts} trails={trailSessions} recovery={recoveryLogs} hidden={activeTab!=='account'} /></div>
+            </AccountSection>
+            <AccountSection id="reminder-connect" label="Reminder delivery" icon="alerts">
+              <ReminderSync profileKey={activeProfileKey} prefs={appPreferences} onChange={handleUpdateAppPreferences} sessions={scheduledSessions} plan={weeklyPlan} workouts={workouts} trails={trailSessions} recovery={recoveryLogs} hidden={activeTab!=='account'} />
+            </AccountSection>
+          </div>
+        </section>
       </main>
       </React.Suspense>
 
@@ -1858,7 +1863,7 @@ function Gymie() {
         aria-label="Mobile navigation"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] md:hidden"
       >
-        <div className="pointer-events-auto mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-full border border-slate-200/90 bg-white/95 px-1.5 shadow-[0_10px_30px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:border-slate-800 dark:bg-[#111827]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
+        <div className="gy-nav pointer-events-auto mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-full border border-slate-200/90 bg-white/95 px-1.5 shadow-[0_10px_30px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:border-slate-800 dark:bg-[#111827]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -1884,13 +1889,13 @@ function Gymie() {
                   />
                 )}
                 <motion.span
-                  animate={active ? { scale: [1, 1.22, 1], y: [0, -2, 0] } : { scale: 1, y: 0 }}
+                  animate={{ scale: active ? 1.05 : 1 }}
                   transition={PLAYFUL_SPRING}
                   className="relative z-10 flex items-center justify-center"
                 >
                   <Icon className="h-5 w-5" />
                 </motion.span>
-                <span className="relative z-10 text-[10px] font-bold tracking-tight">
+                <span className="relative z-10 text-[11px] font-semibold tracking-tight">
                   {item.label}
                 </span>
               </motion.button>
